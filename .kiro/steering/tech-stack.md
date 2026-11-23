@@ -1,0 +1,40 @@
+# Tech Stack
+
+KingMoth is a native Android fitness app and game (Kotlin) with a Ktor server. Do not introduce other languages, frameworks, platforms or libraries without asking.
+
+## Client (Android)
+- Language: Kotlin 2.3 or newer. Java and Kotlin JVM target 21.
+- SDK levels: compileSdk 37, minSdk 26, targetSdk 35. Build with AGP 9.4.0 or newer.
+- The compileSdk, AGP, Kotlin and JVM levels are set by SceneView 4.69.5. Check every other library against them when you pin versions.
+- UI: Jetpack Compose for menus, fitness screens and HUD chrome outside the fight.
+- Camera: CameraX, front camera by default, with a switch to the rear camera.
+- Pose estimation: MediaPipe Pose Landmarker (lite model, live-stream mode, GPU delegate with CPU fallback), run on device. Camera frames never leave the device.
+- AR caterpillar: SceneView `io.github.sceneview:sceneview:4.69.5`. Use only the 3D `SceneView` composable, as a transparent overlay (`isOpaque = false`, `SurfaceType.TextureSurface`, `FrameRatePolicy.OnDemand(maxFps = 30)`) over the CameraX preview. Do not use `arsceneview` or `ARSceneView`, because ARCore would take over the camera. `llms.txt` in the repo root is the SceneView API reference. SceneView 4.18.0 is the documented fallback for an older toolchain, and it is not used.
+- Combat rendering: custom SurfaceView, fixed 30 Hz, internal 240x180 image, integer nearest-neighbor scaling, for both the Versus_Style and the Campaign_Style.
+- Run tracking: Fused Location Provider (`play-services-location`), the `TYPE_STEP_COUNTER` sensor, and a foreground service of type `location`.
+- Health data: Health Connect (`androidx.health.connect:connect-client`), read only, steps and hydration.
+- Food: ML Kit barcode scanning (bundled model), and the Open Food Facts API called from the client. USDA FoodData Central and the Gemini API (Food_Photo recognition) are called only through the server.
+- Run map: Maps Compose (Google Maps SDK). The Maps key comes from the `MAPS_API_KEY` build environment or an untracked `secrets.properties`, and is restricted to the app package and signing certificate.
+- Background work: WorkManager (outbox sync, water reminders). Local storage: Room and DataStore.
+- Dependency injection: Hilt.
+- Reference device: Google Pixel 6a.
+
+## Server
+- Ktor. WebSocket for online matches. REST for the Workout_Ledger, activity records, accounts, the leaderboard, Campaign sync and the Nutrition_Proxy.
+- The Nutrition_Proxy calls USDA FoodData Central and the Gemini API (`generateContent` with a JSON response schema). The Gemini model id is environment configuration. Both API keys are read from Google Secret Manager and are never shipped in the APK.
+- Database: PostgreSQL on Google Cloud SQL.
+- Authentication: own auth in Ktor. Hashed credentials and JWT issued by the server. Username rules come from the requirements (3 to 20 characters, letters, digits, underscores, unique case-insensitively).
+
+## Shared
+- A pure-Kotlin `core` module holds the Stat_Converter, Combat_Engine (Match and Stage), run plausibility, daily pool, challenge rotation, Campaign rules and config loading. Client and server both use it so results are identical.
+- A `protocol` module holds the serializable DTOs (kotlinx.serialization).
+
+## Infrastructure
+- Cloud only, on Google Cloud (server on Cloud Run, database on Cloud SQL). There is no local database or local server for development. Developers work against real hosted dev environments.
+- Source hosting and CI: GitHub and GitHub Actions.
+- Secrets: Google Secret Manager (database credentials, JWT signing key, USDA API key, Gemini API key).
+
+## Testing tools
+- Kotest Property for property-based tests (100 or more iterations per property).
+- Real PostgreSQL (hosted test instance), real Ktor server, real MediaPipe model, real Open Food Facts, USDA FoodData Central and Gemini APIs.
+- Macrobenchmark for frame timing on the Pixel 6a.

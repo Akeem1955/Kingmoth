@@ -1,0 +1,19 @@
+# Gradle and build output
+.gradle/
+build/
+.kotlin/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# Local machine and secret files (never commit keys)
+local.properties
+secrets.properties
+*.keystore
+*.jks
+
+# OS
+.DS_Store
+Thumbs.db
