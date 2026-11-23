@@ -1,0 +1,309 @@
+package com.kingmoth.core.combat
+
+import com.kingmoth.core.config.CombatTable
+import com.kingmoth.core.stats.FighterStats
+
+/** A Fighter's state in a Match. [x] is the Fighter's center along the Arena floor. */
+public data class FighterState(
+    val x: Int,
+    val facing: Dir,
+    val health: Int,
+    val maxHealth: Int,
+    val armor: Int,
+    val attack: Int,
+    val energy: Int,
+    val startEnergy: Int,
+    val action: ActionPhase?,
+    val blocking: Boolean,
+    val indicatorTicks: Int,
+)
+
+/** What a Fighter brings into a Match: derived stats, the Energy_Pool, and the health to start with. */
+public data class FighterInit(
+    val stats: FighterStats,
+    val energy: Int,
+    val health: Int,
+) {
+    public companion object {
+        /** A Fighter at full derived health. */
+        public fun fresh(
+            stats: FighterStats,
+            energy: Int,
+        ): FighterInit = FighterInit(stats, energy, stats.health)
+    }
+}
+
+/** The phase of a Match. */
+public enum class MatchPhase {
+    ROUND,
+    SUDDEN_DEATH,
+    MATCH_END,
+}
+
+/** The outcome of a Match, including each Fighter's remaining health and energy. */
+public data class MatchResult(
+    val winner: Side,
+    val roundWinsA: Int,
+    val roundWinsB: Int,
+    val remainingHealthA: Int,
+    val remainingHealthB: Int,
+    val remainingEnergyA: Int,
+    val remainingEnergyB: Int,
+)
+
+/** The full Match state. Advanced only by [CombatEngine.step]. */
+public data class MatchState(
+    val tick: Long,
+    val round: Int,
+    val roundsToWin: Int,
+    val roundTicksLeft: Int?,
+    val a: FighterState,
+    val b: FighterState,
+    val roundWinsA: Int,
+    val roundWinsB: Int,
+    val roundStartHealthA: Int,
+    val roundStartHealthB: Int,
+    val phase: MatchPhase,
+    val events: List<CombatEvent>,
+    val result: MatchResult?,
+) {
+    /** The Fighter on [side]. */
+    public fun fighter(side: Side): FighterState = if (side == Side.A) a else b
+
+    internal fun withFighter(
+        side: Side,
+        fighter: FighterState,
+    ): MatchState = if (side == Side.A) copy(a = fighter) else copy(b = fighter)
+}
+
+/** A pure, deterministic 1v1 Match simulation at the combat table's tick rate. */
+public class CombatEngine(
+    private val table: CombatTable,
+) {
+    private val roundTicks = table.roundSeconds * table.ticksPerSecond
+    private val rules = FighterRules(table)
+
+    /** A new Match. Both Fighters start [CombatTable.startGap] apart around the Arena center, facing each other. */
+    public fun newMatch(
+        a: FighterInit,
+        b: FighterInit,
+    ): MatchState {
+        require(a.health > 0 && b.health > 0) { "a Fighter with no health cannot enter a Match" }
+        return MatchState(
+            tick = 0,
+            round = 1,
+            roundsToWin = table.roundsToWin,
+            roundTicksLeft = roundTicks,
+            a = startFighter(a, Side.A, table),
+            b = startFighter(b, Side.B, table),
+            roundWinsA = 0,
+            roundWinsB = 0,
+            roundStartHealthA = a.health,
+            roundStartHealthB = b.health,
+            phase = MatchPhase.ROUND,
+            events = emptyList(),
+            result = null,
+        )
+    }
+
+    /** Advances one tick with each side's inputs. A finished Match is returned unchanged. */
+    public fun step(
+        state: MatchState,
+        inputs: Map<Side, List<Action>>,
+    ): MatchState {
+        if (state.phase == MatchPhase.MATCH_END) return state.copy(events = emptyList())
+        val events = mutableListOf<CombatEvent>()
+        var s = state.copy(tick = state.tick + 1, events = emptyList())
+        Side.entries.forEach { side ->
+            val input = inputs[side].orEmpty()
+            val moved = rules.applyInputs(s.fighter(side), input, side, events)
+            s = s.withFighter(side, moved)
+        }
+        s = resolveMovement(s, inputs)
+        s = resolveAttacks(s, events)
+        s = s.copy(roundTicksLeft = s.roundTicksLeft?.let { it - 1 })
+        return endRoundIfDone(s, events).let { it.copy(events = it.events + events) }
+    }
+
+    private fun resolveMovement(
+        state: MatchState,
+        inputs: Map<Side, List<Action>>,
+    ): MatchState {
+        var s = state
+        Side.entries.forEach { side ->
+            val dir =
+                inputs[side]
+                    .orEmpty()
+                    .filterIsInstance<Action.Move>()
+                    .lastOrNull()
+                    ?.dir
+            val fighter = s.fighter(side)
+            if (dir != null && fighter.action == null && !fighter.blocking) {
+                val other = s.fighter(side.opponent)
+                s = s.withFighter(side, fighter.copy(x = movedX(fighter.x, other.x, dir)))
+            }
+        }
+        val facingA = if (s.a.x <= s.b.x) Dir.RIGHT else Dir.LEFT
+        return s.copy(
+            a = s.a.copy(facing = facingA),
+            b =
+                s.b.copy(
+                    facing =
+                        if (facingA ==
+                            Dir.RIGHT
+                        ) {
+                            Dir.LEFT
+                        } else {
+                            Dir.RIGHT
+                        },
+                ),
+        )
+    }
+
+    /** One step in [dir], kept inside the Arena and never through the opponent. */
+    private fun movedX(
+        x: Int,
+        otherX: Int,
+        dir: Dir,
+    ): Int {
+        val target = (x + dir.sign * table.moveSpeedPerTick).coerceIn(0, table.arenaWidth)
+        val towardOther = (otherX - x) * dir.sign > 0
+        val gapAfter = kotlin.math.abs(otherX - target)
+        return if (towardOther && gapAfter < table.fighterWidth) x else target
+    }
+
+    private fun resolveAttacks(
+        state: MatchState,
+        events: MutableList<CombatEvent>,
+    ): MatchState {
+        var s = state
+        Side.entries.forEach { side ->
+            val attacker = s.fighter(side)
+            val defender = s.fighter(side.opponent)
+            val hit = rules.hitThisTick(attacker, defender.x)
+            if (hit != null) {
+                val damage = Damage.dealt(hit, defender.armor, defender.blocking, table.blockReductionPct)
+                events += CombatEvent.Hit(side, damage, defender.blocking)
+                s = s.withFighter(side.opponent, defender.copy(health = (defender.health - damage).coerceAtLeast(0)))
+                s = s.withFighter(side, attacker.copy(action = attacker.action?.copy(connected = true)))
+            }
+        }
+        Side.entries.forEach { side -> s = s.withFighter(side, rules.advanceAction(s.fighter(side))) }
+        return s
+    }
+
+    private fun endRoundIfDone(
+        state: MatchState,
+        events: MutableList<CombatEvent>,
+    ): MatchState {
+        val doubleKo = state.a.health == 0 && state.b.health == 0
+        val timeUp = state.roundTicksLeft == 0
+        val winner = roundWinner(state, timeUp)
+        return when {
+            winner != null -> awardRound(state, winner, events)
+            timeUp || doubleKo -> suddenDeath(state, events)
+            else -> state
+        }
+    }
+
+    /** The side that won the round this tick, or null for no winner yet or a tie. */
+    private fun roundWinner(
+        state: MatchState,
+        timeUp: Boolean,
+    ): Side? {
+        val koA = state.a.health == 0
+        val koB = state.b.health == 0
+        return when {
+            koA && koB -> null
+            koA -> Side.B
+            koB -> Side.A
+            !timeUp || state.a.health == state.b.health -> null
+            state.a.health > state.b.health -> Side.A
+            else -> Side.B
+        }
+    }
+
+    private fun suddenDeath(
+        state: MatchState,
+        events: MutableList<CombatEvent>,
+    ): MatchState {
+        events += CombatEvent.RoundEnded(null)
+        return resetRound(state, roundTicksLeft = null, phase = MatchPhase.SUDDEN_DEATH)
+    }
+
+    private fun awardRound(
+        state: MatchState,
+        winner: Side,
+        events: MutableList<CombatEvent>,
+    ): MatchState {
+        events += CombatEvent.RoundEnded(winner)
+        val winsA = state.roundWinsA + if (winner == Side.A) 1 else 0
+        val winsB = state.roundWinsB + if (winner == Side.B) 1 else 0
+        val counted = state.copy(roundWinsA = winsA, roundWinsB = winsB)
+        if (winsA < state.roundsToWin && winsB < state.roundsToWin) {
+            return resetRound(
+                counted.copy(round = state.round + 1),
+                roundTicksLeft = roundTicks,
+                phase = MatchPhase.ROUND,
+            )
+        }
+        val result =
+            MatchResult(
+                winner = winner,
+                roundWinsA = winsA,
+                roundWinsB = winsB,
+                remainingHealthA = state.a.health,
+                remainingHealthB = state.b.health,
+                remainingEnergyA = state.a.energy,
+                remainingEnergyB = state.b.energy,
+            )
+        events += CombatEvent.MatchEnded(result)
+        return counted.copy(phase = MatchPhase.MATCH_END, result = result)
+    }
+
+    /** Next round: positions and health reset, energy carries over because it never recharges. */
+    private fun resetRound(
+        state: MatchState,
+        roundTicksLeft: Int?,
+        phase: MatchPhase,
+    ): MatchState {
+        val center = table.arenaWidth / 2
+        val half = table.startGap / 2
+
+        fun reset(
+            f: FighterState,
+            x: Int,
+            facing: Dir,
+            health: Int,
+        ) = f.copy(x = x, facing = facing, health = health, action = null, blocking = false, indicatorTicks = 0)
+        return state.copy(
+            a = reset(state.a, center - half, Dir.RIGHT, state.roundStartHealthA),
+            b = reset(state.b, center + half, Dir.LEFT, state.roundStartHealthB),
+            roundTicksLeft = roundTicksLeft,
+            phase = phase,
+        )
+    }
+}
+
+/** A Fighter at its round-start position: [CombatTable.startGap] apart around the Arena center, facing inward. */
+private fun startFighter(
+    init: FighterInit,
+    side: Side,
+    table: CombatTable,
+): FighterState {
+    val center = table.arenaWidth / 2
+    val half = table.startGap / 2
+    return FighterState(
+        x = if (side == Side.A) center - half else center + half,
+        facing = if (side == Side.A) Dir.RIGHT else Dir.LEFT,
+        health = init.health,
+        maxHealth = maxOf(init.stats.health, init.health),
+        armor = init.stats.armor,
+        attack = init.stats.attack,
+        energy = init.energy,
+        startEnergy = init.energy,
+        action = null,
+        blocking = false,
+        indicatorTicks = 0,
+    )
+}

@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "ranges": {
+    "reps": { "min": 1, "max": 2000 },
+    "runMeters": { "min": 100, "max": 100000 },
+    "hydrationMl": { "min": 946, "max": 5915 },
+    "calories": { "min": 1000, "max": 6000 },
+    "proteinG": { "min": 20, "max": 400 },
+    "carbsG": { "min": 20, "max": 800 },
+    "fatG": { "min": 10, "max": 300 }
+  }
+}

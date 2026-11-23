@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "enemies": [
+    {
+      "id": "temple-guard",
+      "spriteId": "enemy_temple_guard",
+      "health": 40,
+      "armor": 1,
+      "width": 22,
+      "moveSpeedPerTick": 1,
+      "attack": { "energyCost": 0, "damage": 5, "reach": 28, "startupTicks": 8, "activeTicks": 3, "recoveryTicks": 12 },
+      "decisionIntervalTicks": 15,
+      "blockTicks": 20,
+      "weights": { "approach": 5, "attack": 4, "block": 1, "retreat": 1, "idle": 2 }
+    },
+    {
+      "id": "harpy",
+      "spriteId": "enemy_harpy",
+      "health": 30,
+      "armor": 0,
+      "width": 20,
+      "moveSpeedPerTick": 2,
+      "attack": { "energyCost": 0, "damage": 4, "reach": 26, "startupTicks": 5, "activeTicks": 3, "recoveryTicks": 10 },
+      "decisionIntervalTicks": 10,
+      "blockTicks": 10,
+      "weights": { "approach": 6, "attack": 5, "block": 0, "retreat": 2, "idle": 1 }
+    },
+    {
+      "id": "minotaur",
+      "spriteId": "enemy_minotaur",
+      "health": 120,
+      "armor": 4,
+      "width": 34,
+      "moveSpeedPerTick": 1,
+      "attack": { "energyCost": 0, "damage": 12, "reach": 36, "startupTicks": 12, "activeTicks": 4, "recoveryTicks": 18 },
+      "decisionIntervalTicks": 20,
+      "blockTicks": 30,
+      "weights": { "approach": 4, "attack": 4, "block": 3, "retreat": 0, "idle": 2 }
+    }
+  ]
+}

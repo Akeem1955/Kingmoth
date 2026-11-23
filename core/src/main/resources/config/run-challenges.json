@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "challenges": [
+    { "id": "first-mile", "name": "First mile", "meters": 1609, "withinSeconds": 1200, "singleRun": true },
+    { "id": "5k", "name": "5K in 40 minutes", "meters": 5000, "withinSeconds": 2400, "singleRun": true },
+    { "id": "weekly-15k", "name": "15 km in a week", "meters": 15000, "withinSeconds": 604800, "singleRun": false }
+  ]
+}

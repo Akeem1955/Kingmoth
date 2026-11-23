@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "tolerances": { "caloriesPct": 10, "proteinPct": 15, "carbsPct": 15, "fatPct": 15 },
+  "requestTimeoutMs": 10000,
+  "photoTimeoutMs": 20000,
+  "photoMaxEdgePx": 1024,
+  "photoMaxBytes": 1048576
+}

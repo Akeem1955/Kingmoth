@@ -1,0 +1,280 @@
+{
+  "version": 1,
+  "minLandmarkVisibility": 0.5,
+  "exercises": {
+    "pushup": {
+      "displayName": "Pushup",
+      "muscleGroup": "Chest, shoulders, triceps",
+      "instructions": "Place the phone to your side at floor level. Start with straight arms and a straight body, lower your chest until your elbows bend past 90 degrees, then push back up to straight arms.",
+      "orientation": "side",
+      "requiredLandmarks": [11, 12, 13, 14, 15, 16, 23, 24, 27, 28],
+      "measures": {
+        "leftElbow": { "type": "angle", "a": 11, "b": 13, "c": 15 },
+        "rightElbow": { "type": "angle", "a": 12, "b": 14, "c": 16 },
+        "elbow": { "type": "meanOf", "measures": ["leftElbow", "rightElbow"] },
+        "leftBody": { "type": "angle", "a": 11, "b": 23, "c": 27 },
+        "rightBody": { "type": "angle", "a": 12, "b": 24, "c": 28 },
+        "bodyLine": { "type": "meanOf", "measures": ["leftBody", "rightBody"] },
+        "leftTorso": { "type": "angleToVertical", "from": 23, "to": 11 },
+        "rightTorso": { "type": "angleToVertical", "from": 24, "to": 12 },
+        "torsoTilt": { "type": "meanOf", "measures": ["leftTorso", "rightTorso"] }
+      },
+      "phases": [
+        { "name": "top", "enter": [ { "measure": "elbow", "op": "atLeast", "value": 155 }, { "measure": "torsoTilt", "op": "atLeast", "value": 55 } ], "missingFault": "not_in_position" },
+        { "name": "bottom", "enter": [ { "measure": "elbow", "op": "atMost", "value": 110 } ], "missingFault": "shallow_depth" },
+        { "name": "top", "enter": [ { "measure": "elbow", "op": "atLeast", "value": 155 } ], "missingFault": "incomplete_lockout" }
+      ],
+      "thresholds": [
+        { "measure": "elbow", "phaseIndex": 1, "check": "peakAtMost", "value": 90, "fault": "shallow_depth" },
+        { "measure": "bodyLine", "phaseIndex": null, "check": "alwaysAtLeast", "value": 160, "fault": "sagging_body_line" }
+      ],
+      "minCycleMs": 800,
+      "maxPhaseMs": 8000,
+      "repsPerCycle": 1
+    },
+    "squat": {
+      "displayName": "Squat",
+      "muscleGroup": "Quadriceps, glutes",
+      "instructions": "Place the phone to your side at hip height. Stand tall, sit your hips back until your thighs pass parallel, keep your chest up, then stand back up.",
+      "orientation": "side",
+      "requiredLandmarks": [11, 12, 23, 24, 25, 26, 27, 28],
+      "measures": {
+        "leftKnee": { "type": "angle", "a": 23, "b": 25, "c": 27 },
+        "rightKnee": { "type": "angle", "a": 24, "b": 26, "c": 28 },
+        "knee": { "type": "meanOf", "measures": ["leftKnee", "rightKnee"] },
+        "leftTorso": { "type": "angleToVertical", "from": 23, "to": 11 },
+        "rightTorso": { "type": "angleToVertical", "from": 24, "to": 12 },
+        "torsoTilt": { "type": "meanOf", "measures": ["leftTorso", "rightTorso"] }
+      },
+      "phases": [
+        { "name": "stand", "enter": [ { "measure": "knee", "op": "atLeast", "value": 160 } ], "missingFault": "not_in_position" },
+        { "name": "bottom", "enter": [ { "measure": "knee", "op": "atMost", "value": 120 } ], "missingFault": "shallow_depth" },
+        { "name": "stand", "enter": [ { "measure": "knee", "op": "atLeast", "value": 160 } ], "missingFault": "incomplete_return" }
+      ],
+      "thresholds": [
+        { "measure": "knee", "phaseIndex": 1, "check": "peakAtMost", "value": 95, "fault": "shallow_depth" },
+        { "measure": "torsoTilt", "phaseIndex": null, "check": "alwaysAtMost", "value": 45, "fault": "excessive_lean" }
+      ],
+      "minCycleMs": 1000,
+      "maxPhaseMs": 8000,
+      "repsPerCycle": 1
+    },
+    "plank": {
+      "displayName": "Plank",
+      "muscleGroup": "Core",
+      "instructions": "Place the phone to your side at floor level. Rest on your forearms and toes and hold your shoulders, hips and ankles in one straight line.",
+      "orientation": "side",
+      "requiredLandmarks": [11, 12, 23, 24, 27, 28],
+      "measures": {
+        "leftBody": { "type": "angle", "a": 11, "b": 23, "c": 27 },
+        "rightBody": { "type": "angle", "a": 12, "b": 24, "c": 28 },
+        "bodyLine": { "type": "meanOf", "measures": ["leftBody", "rightBody"] },
+        "leftTorso": { "type": "angleToVertical", "from": 23, "to": 11 },
+        "rightTorso": { "type": "angleToVertical", "from": 24, "to": 12 },
+        "torsoTilt": { "type": "meanOf", "measures": ["leftTorso", "rightTorso"] }
+      },
+      "phases": null,
+      "thresholds": [
+        { "measure": "torsoTilt", "phaseIndex": null, "check": "alwaysAtLeast", "value": 60, "fault": "body_not_horizontal" },
+        { "measure": "bodyLine", "phaseIndex": null, "check": "alwaysAtLeast", "value": 165, "fault": "sagging_or_piked_hips" }
+      ],
+      "minCycleMs": null,
+      "maxPhaseMs": null,
+      "repsPerCycle": null,
+      "holdRepIntervalSeconds": 10
+    },
+    "lunge": {
+      "displayName": "Lunge",
+      "muscleGroup": "Quadriceps, glutes, hamstrings",
+      "instructions": "Place the phone to your side at hip height. Step forward and lower until both knees bend near 90 degrees with your torso upright, then return to standing. Alternate legs.",
+      "orientation": "side",
+      "requiredLandmarks": [11, 12, 23, 24, 25, 26, 27, 28],
+      "measures": {
+        "leftKnee": { "type": "angle", "a": 23, "b": 25, "c": 27 },
+        "rightKnee": { "type": "angle", "a": 24, "b": 26, "c": 28 },
+        "minKnee": { "type": "minOf", "measures": ["leftKnee", "rightKnee"] },
+        "maxKnee": { "type": "maxOf", "measures": ["leftKnee", "rightKnee"] },
+        "leftTorso": { "type": "angleToVertical", "from": 23, "to": 11 },
+        "rightTorso": { "type": "angleToVertical", "from": 24, "to": 12 },
+        "torsoTilt": { "type": "meanOf", "measures": ["leftTorso", "rightTorso"] }
+      },
+      "phases": [
+        { "name": "stand", "enter": [ { "measure": "minKnee", "op": "atLeast", "value": 160 } ], "missingFault": "not_in_position" },
+        { "name": "bottom", "enter": [ { "measure": "maxKnee", "op": "atMost", "value": 125 } ], "missingFault": "shallow_depth" },
+        { "name": "stand", "enter": [ { "measure": "minKnee", "op": "atLeast", "value": 160 } ], "missingFault": "incomplete_return" }
+      ],
+      "thresholds": [
+        { "measure": "maxKnee", "phaseIndex": 1, "check": "peakAtMost", "value": 105, "fault": "shallow_depth" },
+        { "measure": "torsoTilt", "phaseIndex": null, "check": "alwaysAtMost", "value": 25, "fault": "leaning_torso" }
+      ],
+      "minCycleMs": 1200,
+      "maxPhaseMs": 8000,
+      "repsPerCycle": 1
+    },
+    "jumping_jack": {
+      "displayName": "Jumping jack",
+      "muscleGroup": "Full body, cardio",
+      "instructions": "Face the phone with your whole body in view. Jump your feet wide while raising both arms above your head, then jump back to feet together with arms down.",
+      "orientation": "front",
+      "requiredLandmarks": [0, 11, 12, 15, 16, 23, 24, 27, 28],
+      "measures": {
+        "leftWrist": { "type": "heightAbove", "point": 15, "reference": 0, "scaleFrom": 11, "scaleTo": 23 },
+        "rightWrist": { "type": "heightAbove", "point": 16, "reference": 0, "scaleFrom": 12, "scaleTo": 24 },
+        "wristsUp": { "type": "minOf", "measures": ["leftWrist", "rightWrist"] },
+        "spread": { "type": "distanceRatio", "a": 27, "b": 28, "c": 23, "d": 24 }
+      },
+      "phases": [
+        { "name": "closed", "enter": [ { "measure": "wristsUp", "op": "atMost", "value": -0.6 }, { "measure": "spread", "op": "atMost", "value": 1.3 } ], "missingFault": "not_in_position" },
+        { "name": "open", "enter": [ { "measure": "wristsUp", "op": "atLeast", "value": -0.4 } ], "missingFault": "arms_too_low" },
+        { "name": "closed", "enter": [ { "measure": "wristsUp", "op": "atMost", "value": -0.6 }, { "measure": "spread", "op": "atMost", "value": 1.3 } ], "missingFault": "incomplete_return" }
+      ],
+      "thresholds": [
+        { "measure": "wristsUp", "phaseIndex": 1, "check": "peakAtLeast", "value": 0.0, "fault": "arms_too_low" },
+        { "measure": "spread", "phaseIndex": 1, "check": "peakAtLeast", "value": 2.0, "fault": "feet_too_close" }
+      ],
+      "minCycleMs": 500,
+      "maxPhaseMs": 3000,
+      "repsPerCycle": 1
+    },
+    "situp": {
+      "displayName": "Situp",
+      "muscleGroup": "Abdominals",
+      "instructions": "Place the phone to your side at floor level. Lie on your back with knees bent, sit up until your chest is near your thighs, then lower back down.",
+      "orientation": "side",
+      "requiredLandmarks": [11, 12, 23, 24, 25, 26],
+      "measures": {
+        "leftHip": { "type": "angle", "a": 11, "b": 23, "c": 25 },
+        "rightHip": { "type": "angle", "a": 12, "b": 24, "c": 26 },
+        "hip": { "type": "meanOf", "measures": ["leftHip", "rightHip"] },
+        "leftTorso": { "type": "angleToVertical", "from": 23, "to": 11 },
+        "rightTorso": { "type": "angleToVertical", "from": 24, "to": 12 },
+        "torsoTilt": { "type": "meanOf", "measures": ["leftTorso", "rightTorso"] }
+      },
+      "phases": [
+        { "name": "lying", "enter": [ { "measure": "hip", "op": "atLeast", "value": 125 }, { "measure": "torsoTilt", "op": "atLeast", "value": 60 } ], "missingFault": "not_in_position" },
+        { "name": "up", "enter": [ { "measure": "hip", "op": "atMost", "value": 85 } ], "missingFault": "incomplete_situp" },
+        { "name": "lying", "enter": [ { "measure": "hip", "op": "atLeast", "value": 125 }, { "measure": "torsoTilt", "op": "atLeast", "value": 60 } ], "missingFault": "incomplete_return" }
+      ],
+      "thresholds": [
+        { "measure": "hip", "phaseIndex": 1, "check": "peakAtMost", "value": 70, "fault": "incomplete_situp" }
+      ],
+      "minCycleMs": 1000,
+      "maxPhaseMs": 8000,
+      "repsPerCycle": 1
+    },
+    "burpee": {
+      "displayName": "Burpee",
+      "muscleGroup": "Full body, cardio",
+      "instructions": "Place the phone to your side with your whole body in view. Squat, kick back to a straight plank, return to the squat, then jump up with your hips fully extended.",
+      "orientation": "side",
+      "requiredLandmarks": [11, 12, 23, 24, 25, 26, 27, 28],
+      "measures": {
+        "leftKnee": { "type": "angle", "a": 23, "b": 25, "c": 27 },
+        "rightKnee": { "type": "angle", "a": 24, "b": 26, "c": 28 },
+        "knee": { "type": "meanOf", "measures": ["leftKnee", "rightKnee"] },
+        "leftBody": { "type": "angle", "a": 11, "b": 23, "c": 27 },
+        "rightBody": { "type": "angle", "a": 12, "b": 24, "c": 28 },
+        "bodyLine": { "type": "meanOf", "measures": ["leftBody", "rightBody"] },
+        "leftHip": { "type": "angle", "a": 11, "b": 23, "c": 25 },
+        "rightHip": { "type": "angle", "a": 12, "b": 24, "c": 26 },
+        "hip": { "type": "meanOf", "measures": ["leftHip", "rightHip"] },
+        "leftTorso": { "type": "angleToVertical", "from": 23, "to": 11 },
+        "rightTorso": { "type": "angleToVertical", "from": 24, "to": 12 },
+        "torsoTilt": { "type": "meanOf", "measures": ["leftTorso", "rightTorso"] },
+        "leftRise": { "type": "riseFromCycleStart", "point": 27, "scaleFrom": 23, "scaleTo": 27 },
+        "rightRise": { "type": "riseFromCycleStart", "point": 28, "scaleFrom": 24, "scaleTo": 28 },
+        "ankleRise": { "type": "meanOf", "measures": ["leftRise", "rightRise"] }
+      },
+      "phases": [
+        { "name": "stand", "enter": [ { "measure": "knee", "op": "atLeast", "value": 160 }, { "measure": "torsoTilt", "op": "atMost", "value": 30 } ], "missingFault": "not_in_position" },
+        { "name": "squat", "enter": [ { "measure": "knee", "op": "atMost", "value": 110 } ], "missingFault": "missing_squat" },
+        { "name": "plank", "enter": [ { "measure": "torsoTilt", "op": "atLeast", "value": 60 }, { "measure": "bodyLine", "op": "atLeast", "value": 150 } ], "missingFault": "missing_plank" },
+        { "name": "squat", "enter": [ { "measure": "knee", "op": "atMost", "value": 110 }, { "measure": "torsoTilt", "op": "atMost", "value": 60 } ], "missingFault": "missing_return_to_squat" },
+        { "name": "jump", "enter": [ { "measure": "ankleRise", "op": "atLeast", "value": 0.05 }, { "measure": "hip", "op": "atLeast", "value": 160 } ], "missingFault": "missing_jump" },
+        { "name": "stand", "enter": [ { "measure": "knee", "op": "atLeast", "value": 160 }, { "measure": "ankleRise", "op": "atMost", "value": 0.02 }, { "measure": "torsoTilt", "op": "atMost", "value": 30 } ], "missingFault": "incomplete_landing" }
+      ],
+      "thresholds": [
+        { "measure": "bodyLine", "phaseIndex": 2, "check": "peakAtLeast", "value": 165, "fault": "sagging_body_line" },
+        { "measure": "hip", "phaseIndex": 4, "check": "peakAtLeast", "value": 170, "fault": "incomplete_hip_extension" },
+        { "measure": "ankleRise", "phaseIndex": 4, "check": "peakAtLeast", "value": 0.1, "fault": "jump_too_low" }
+      ],
+      "minCycleMs": 2500,
+      "maxPhaseMs": 6000,
+      "repsPerCycle": 1
+    },
+    "mountain_climber": {
+      "displayName": "Mountain climber",
+      "muscleGroup": "Core, shoulders, cardio",
+      "instructions": "Place the phone to your side at floor level. From a straight-arm plank, drive one knee toward your chest, then switch legs, keeping your body line straight.",
+      "orientation": "side",
+      "requiredLandmarks": [11, 12, 23, 24, 25, 26, 27, 28],
+      "measures": {
+        "leftDrive": { "type": "distanceRatio", "a": 25, "b": 11, "c": 11, "d": 23 },
+        "rightDrive": { "type": "distanceRatio", "a": 26, "b": 12, "c": 12, "d": 24 },
+        "leftBody": { "type": "angle", "a": 11, "b": 23, "c": 27 },
+        "rightBody": { "type": "angle", "a": 12, "b": 24, "c": 28 },
+        "bestBodyLine": { "type": "maxOf", "measures": ["leftBody", "rightBody"] }
+      },
+      "phases": [
+        { "name": "leftDrive", "enter": [ { "measure": "leftDrive", "op": "atMost", "value": 1.0 } ], "missingFault": "short_knee_drive" },
+        { "name": "rightDrive", "enter": [ { "measure": "rightDrive", "op": "atMost", "value": 1.0 } ], "missingFault": "short_knee_drive" },
+        { "name": "leftDrive", "enter": [ { "measure": "leftDrive", "op": "atMost", "value": 1.0 } ], "missingFault": "short_knee_drive" }
+      ],
+      "thresholds": [
+        { "measure": "leftDrive", "phaseIndex": 0, "check": "peakAtMost", "value": 0.8, "fault": "short_knee_drive" },
+        { "measure": "rightDrive", "phaseIndex": 1, "check": "peakAtMost", "value": 0.8, "fault": "short_knee_drive" },
+        { "measure": "bestBodyLine", "phaseIndex": null, "check": "alwaysAtLeast", "value": 150, "fault": "sagging_body_line" }
+      ],
+      "minCycleMs": 500,
+      "maxPhaseMs": 3000,
+      "repsPerCycle": 1
+    },
+    "high_knees": {
+      "displayName": "High knees",
+      "muscleGroup": "Hip flexors, cardio",
+      "instructions": "Face the phone with your whole body in view. Run in place, lifting each knee above hip height.",
+      "orientation": "front",
+      "requiredLandmarks": [11, 12, 23, 24, 25, 26],
+      "measures": {
+        "leftKnee": { "type": "heightAbove", "point": 25, "reference": 23, "scaleFrom": 11, "scaleTo": 23 },
+        "rightKnee": { "type": "heightAbove", "point": 26, "reference": 24, "scaleFrom": 12, "scaleTo": 24 }
+      },
+      "phases": [
+        { "name": "leftUp", "enter": [ { "measure": "leftKnee", "op": "atLeast", "value": -0.15 } ], "missingFault": "knee_below_hip" },
+        { "name": "rightUp", "enter": [ { "measure": "rightKnee", "op": "atLeast", "value": -0.15 } ], "missingFault": "knee_below_hip" },
+        { "name": "leftUp", "enter": [ { "measure": "leftKnee", "op": "atLeast", "value": -0.15 } ], "missingFault": "knee_below_hip" }
+      ],
+      "thresholds": [
+        { "measure": "leftKnee", "phaseIndex": 0, "check": "peakAtLeast", "value": 0.0, "fault": "knee_below_hip" },
+        { "measure": "rightKnee", "phaseIndex": 1, "check": "peakAtLeast", "value": 0.0, "fault": "knee_below_hip" }
+      ],
+      "minCycleMs": 400,
+      "maxPhaseMs": 3000,
+      "repsPerCycle": 1
+    },
+    "wall_sit": {
+      "displayName": "Wall sit",
+      "muscleGroup": "Quadriceps",
+      "instructions": "Place the phone to your side at hip height. Lean your back flat against a wall and slide down until your knees bend near 90 degrees, then hold.",
+      "orientation": "side",
+      "requiredLandmarks": [11, 12, 23, 24, 25, 26, 27, 28],
+      "measures": {
+        "leftKnee": { "type": "angle", "a": 23, "b": 25, "c": 27 },
+        "rightKnee": { "type": "angle", "a": 24, "b": 26, "c": 28 },
+        "knee": { "type": "meanOf", "measures": ["leftKnee", "rightKnee"] },
+        "leftTorso": { "type": "angleToVertical", "from": 23, "to": 11 },
+        "rightTorso": { "type": "angleToVertical", "from": 24, "to": 12 },
+        "torsoTilt": { "type": "meanOf", "measures": ["leftTorso", "rightTorso"] }
+      },
+      "phases": null,
+      "thresholds": [
+        { "measure": "knee", "phaseIndex": null, "check": "alwaysAtMost", "value": 110, "fault": "knees_too_straight" },
+        { "measure": "torsoTilt", "phaseIndex": null, "check": "alwaysAtMost", "value": 15, "fault": "leaning_torso" }
+      ],
+      "minCycleMs": null,
+      "maxPhaseMs": null,
+      "repsPerCycle": null,
+      "holdRepIntervalSeconds": 10
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "exercisesPerDay": 3,
+  "pool": [
+    { "exercise": "pushup", "reps": 20 },
+    { "exercise": "squat", "reps": 30 },
+    { "exercise": "plank", "holdSeconds": 60 },
+    { "exercise": "lunge", "reps": 20 },
+    { "exercise": "jumping_jack", "reps": 50 },
+    { "exercise": "situp", "reps": 25 },
+    { "exercise": "burpee", "reps": 10 },
+    { "exercise": "mountain_climber", "reps": 30 },
+    { "exercise": "high_knees", "reps": 40 },
+    { "exercise": "wall_sit", "holdSeconds": 60 }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "keypad": { "4": "moveLeft", "6": "moveRight", "2": "punch", "8": "kick", "5": "combo", "0": "block" },
+  "keyboard": {
+    "DPAD_LEFT": "moveLeft",
+    "DPAD_RIGHT": "moveRight",
+    "A": "moveLeft",
+    "D": "moveRight",
+    "J": "punch",
+    "K": "kick",
+    "L": "combo",
+    "S": "block"
+  }
+}

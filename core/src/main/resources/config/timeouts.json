@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "repositionPromptMs": 2000,
+  "bodyLostMs": 2000,
+  "cameraStallMs": 3000,
+  "formFaultVisibleMs": 3000,
+  "ledgerSubmitTimeoutMs": 10000,
+  "maxSubmitAttempts": 5,
+  "matchReconnectSeconds": 30,
+  "bracketJoinSeconds": 120,
+  "rankedPromptSeconds": 60,
+  "duelInviteSeconds": 600,
+  "duelReconnectSeconds": 300,
+  "gpsLostMs": 10000,
+  "hatchMinMs": 3000,
+  "hatchMaxMs": 5000,
+  "sprintMinSeconds": 60,
+  "sprintMaxSeconds": 86400
+}

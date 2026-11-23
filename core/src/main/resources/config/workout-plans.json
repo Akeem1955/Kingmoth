@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "plans": [
+    {
+      "id": "starter-strength",
+      "name": "Starter strength",
+      "steps": [
+        { "exercise": "squat", "reps": 15 },
+        { "exercise": "pushup", "reps": 10 },
+        { "exercise": "lunge", "reps": 12 },
+        { "exercise": "plank", "holdSeconds": 30 }
+      ]
+    },
+    {
+      "id": "cardio-burst",
+      "name": "Cardio burst",
+      "steps": [
+        { "exercise": "jumping_jack", "reps": 30 },
+        { "exercise": "high_knees", "reps": 30 },
+        { "exercise": "mountain_climber", "reps": 20 },
+        { "exercise": "burpee", "reps": 8 }
+      ]
+    },
+    {
+      "id": "core-and-legs",
+      "name": "Core and legs",
+      "steps": [
+        { "exercise": "situp", "reps": 15 },
+        { "exercise": "wall_sit", "holdSeconds": 45 },
+        { "exercise": "squat", "reps": 20 },
+        { "exercise": "plank", "holdSeconds": 45 }
+      ]
+    }
+  ]
+}

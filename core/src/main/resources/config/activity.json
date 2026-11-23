@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "run": {
+    "maxRunSpeedMps": 7.0,
+    "minStepsPerMeter": 0.6,
+    "maxStepsPerMeter": 2.0,
+    "maxFixGapMs": 10000,
+    "maxFixAccuracyMeters": 30.0,
+    "locationIntervalMs": 1000
+  },
+  "hydration": {
+    "minTargetMl": 946,
+    "maxTargetMl": 5915,
+    "defaultTargetMl": 2957,
+    "maxSingleEntryMl": 1893,
+    "minReminderIntervalMinutes": 15
+  }
+}

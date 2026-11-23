@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "viewWidth": 240,
+  "scrollRegionLeft": 80,
+  "scrollRegionRight": 160,
+  "maxSimultaneousEnemies": 3,
+  "unlock": { "minCameraVerifiedReps": 30, "minVerifiedRunMeters": 1000 },
+  "stages": [
+    {
+      "id": "stage-1",
+      "name": "Temple Steps",
+      "width": 720,
+      "endX": 700,
+      "backgroundId": "stage_temple_steps",
+      "waves": [
+        { "triggerX": 200, "enemies": [ { "enemyId": "temple-guard", "offsetX": 120 } ] },
+        { "triggerX": 450, "enemies": [ { "enemyId": "temple-guard", "offsetX": 110 }, { "enemyId": "temple-guard", "offsetX": -100 } ] }
+      ]
+    },
+    {
+      "id": "stage-2",
+      "name": "Cliffs of the Harpies",
+      "width": 960,
+      "endX": 940,
+      "backgroundId": "stage_harpy_cliffs",
+      "waves": [
+        { "triggerX": 220, "enemies": [ { "enemyId": "harpy", "offsetX": 120 }, { "enemyId": "harpy", "offsetX": 140 } ] },
+        { "triggerX": 520, "enemies": [ { "enemyId": "temple-guard", "offsetX": 110 }, { "enemyId": "harpy", "offsetX": -110 } ] },
+        { "triggerX": 780, "enemies": [ { "enemyId": "harpy", "offsetX": 110 }, { "enemyId": "harpy", "offsetX": -110 }, { "enemyId": "temple-guard", "offsetX": 130 } ] }
+      ]
+    },
+    {
+      "id": "stage-3",
+      "name": "Labyrinth Gate",
+      "width": 1200,
+      "endX": 1180,
+      "backgroundId": "stage_labyrinth_gate",
+      "waves": [
+        { "triggerX": 260, "enemies": [ { "enemyId": "temple-guard", "offsetX": 110 }, { "enemyId": "temple-guard", "offsetX": 130 } ] },
+        { "triggerX": 600, "enemies": [ { "enemyId": "harpy", "offsetX": 110 }, { "enemyId": "harpy", "offsetX": -110 }, { "enemyId": "temple-guard", "offsetX": 130 } ] },
+        { "triggerX": 950, "enemies": [ { "enemyId": "minotaur", "offsetX": 120 } ] }
+      ]
+    }
+  ]
+}
