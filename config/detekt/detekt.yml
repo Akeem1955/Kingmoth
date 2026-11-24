@@ -1,3 +1,8 @@
 # Builds on the detekt default configuration. Do not disable rules without asking the user.
 build:
   maxIssues: 0
+
+naming:
+  FunctionNaming:
+    # Jetpack Compose names @Composable functions in PascalCase.
+    ignoreAnnotated: ['Composable']

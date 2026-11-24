@@ -25,3 +25,7 @@ rootProject.name = "kingmoth"
 include(":core")
 include(":protocol")
 include(":server")
+include(":data")
+include(":feature-account")
+include(":feature-fitness")
+include(":app")
