@@ -1,0 +1,153 @@
+package com.kingmoth.app
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Today
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.kingmoth.core.config.ConfigLoadResult
+import com.kingmoth.data.AuthRepository
+import com.kingmoth.feature.account.AccountScreen
+import com.kingmoth.feature.fitness.DashboardScreen
+import dagger.hilt.android.AndroidEntryPoint
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import javax.inject.Inject
+import javax.inject.Named
+
+/** What the app can show at the top level. */
+sealed interface AppState {
+    /** The bundled config or the build configuration is invalid. Nothing else runs. */
+    data class Misconfigured(
+        val problems: List<String>,
+    ) : AppState
+
+    /** Reading the saved sign-in. */
+    data object Starting : AppState
+
+    /** No one is signed in. */
+    data object SignedOut : AppState
+
+    /** A player is signed in. */
+    data object SignedIn : AppState
+}
+
+/** Decides between the startup error, sign-in and the main app. */
+@HiltViewModel
+class AppViewModel
+    @Inject
+    constructor(
+        config: ConfigLoadResult,
+        @Named("apiBaseUrl") baseUrl: String,
+        auth: AuthRepository,
+    ) : ViewModel() {
+        private val problems: List<String> =
+            buildList {
+                if (config is ConfigLoadResult.Failed) addAll(config.errors.map { it.describe() })
+                if (baseUrl.isBlank()) add("The server address is not set. Build with KINGMOTH_API_URL.")
+            }
+
+        /** The current state. */
+        val state: StateFlow<AppState> =
+            auth.signedIn
+                .map { signedIn ->
+                    when {
+                        problems.isNotEmpty() -> AppState.Misconfigured(problems)
+                        signedIn -> AppState.SignedIn
+                        else -> AppState.SignedOut
+                    }
+                }.stateIn(viewModelScope, SharingStarted.Eagerly, initialState())
+
+        private fun initialState(): AppState =
+            if (problems.isEmpty()) AppState.Starting else AppState.Misconfigured(problems)
+    }
+
+/** The single activity. */
+@AndroidEntryPoint
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { MaterialTheme(colorScheme = darkColorScheme()) { KingMothApp() } }
+    }
+}
+
+@Composable
+private fun KingMothApp(viewModel: AppViewModel = hiltViewModel()) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    when (val s = state) {
+        is AppState.Misconfigured ->
+            Column(Modifier.fillMaxSize().padding(24.dp).testTag("misconfigured")) {
+                Text("KingMoth cannot start", style = MaterialTheme.typography.headlineSmall)
+                s.problems.forEach { Text(it) }
+            }
+        AppState.Starting -> Text("Starting…", Modifier.padding(24.dp))
+        AppState.SignedOut -> AccountScreen()
+        AppState.SignedIn -> MainNavigation()
+    }
+}
+
+/**
+ * The bottom-navigation destinations. The app always opens on [TODAY]: fitness first. A destination is listed only
+ * once its feature module is part of the build.
+ */
+enum class Destination(
+    val route: String,
+    val label: String,
+    val icon: ImageVector,
+) {
+    TODAY("today", "Today", Icons.Filled.Today),
+}
+
+@Composable
+private fun MainNavigation(nav: NavHostController = rememberNavController()) {
+    val entry by nav.currentBackStackEntryAsState()
+    Scaffold(
+        bottomBar = {
+            if (Destination.entries.size > 1) {
+                NavigationBar {
+                    Destination.entries.forEach { d ->
+                        NavigationBarItem(
+                            selected = entry?.destination?.route == d.route,
+                            onClick = { nav.navigate(d.route) { launchSingleTop = true } },
+                            icon = { Icon(d.icon, contentDescription = d.label) },
+                            label = { Text(d.label) },
+                            modifier = Modifier.testTag("nav_${d.route}"),
+                        )
+                    }
+                }
+            }
+        },
+    ) { padding ->
+        NavHost(nav, startDestination = Destination.TODAY.route, modifier = Modifier.padding(padding)) {
+            composable(Destination.TODAY.route) { DashboardScreen() }
+        }
+    }
+}
