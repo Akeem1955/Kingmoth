@@ -4,7 +4,7 @@ KingMoth is a native Android fitness app and game (Kotlin) with a Ktor server. D
 
 ## Client (Android)
 - Language: Kotlin 2.3 or newer. Java and Kotlin JVM target 21.
-- SDK levels: compileSdk 37, minSdk 26, targetSdk 35. Build with AGP 9.4.0 or newer.
+- SDK levels: compileSdk 37 with minor API level 2 (platform 37.2, required by Compose BOM 2026.11.01), minSdk 26, targetSdk 35. Build with AGP 9.4.0 or newer (the build uses 9.5.1 on Gradle 9.9.2).
 - The compileSdk, AGP, Kotlin and JVM levels are set by SceneView 4.69.5. Check every other library against them when you pin versions.
 - UI: Jetpack Compose for menus, fitness screens and HUD chrome outside the fight.
 - Camera: CameraX, front camera by default, with a switch to the rear camera.
@@ -36,5 +36,5 @@ KingMoth is a native Android fitness app and game (Kotlin) with a Ktor server. D
 
 ## Testing tools
 - Kotest Property for property-based tests (100 or more iterations per property).
-- Real PostgreSQL (hosted test instance), real Ktor server, real MediaPipe model, real Open Food Facts, USDA FoodData Central and Gemini APIs.
+- Real PostgreSQL: the hosted test instance when `KINGMOTH_TEST_DATABASE_URL` is set, otherwise a real PostgreSQL server binary started on the developer machine for the test run (approved by the user while no hosted test instance exists). Real Ktor server (Ktor test host running the real application module), real MediaPipe model, real Open Food Facts, USDA FoodData Central and Gemini APIs.
 - Macrobenchmark for frame timing on the Pixel 6a.
