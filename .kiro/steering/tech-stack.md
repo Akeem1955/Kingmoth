@@ -33,6 +33,8 @@ KingMoth is a native Android fitness app and game (Kotlin) with a Ktor server. D
 - Cloud only, on Google Cloud (server on Cloud Run, database on Cloud SQL). There is no local database or local server for development. Developers work against real hosted dev environments.
 - Source hosting and CI: GitHub and GitHub Actions.
 - Secrets: Google Secret Manager (database credentials, JWT signing key, USDA API key, Gemini API key).
+- Project: `tunjiax-wallet-482614` (chosen by the user; shared with another app). Every KingMoth resource is named with a `kingmoth-` prefix and secrets carry the label `app=kingmoth`. Secret names: `kingmoth-db-password`, `kingmoth-jwt-secret`, `kingmoth-gemini-api-key`, `kingmoth-usda-api-key`. The Gemini model id is `gemini-4-hydrogen`.
+- API keys: `kingmoth-gemini` (Gemini API only) and `kingmoth-maps-android` (Maps SDK for Android only, restricted to `com.kingmoth.app` and the signing certificate; the release certificate must be added before release).
 
 ## Testing tools
 - Kotest Property for property-based tests (100 or more iterations per property).
