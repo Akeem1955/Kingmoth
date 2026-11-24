@@ -23,3 +23,5 @@ rootProject.name = "kingmoth"
 
 // Modules are added as their tasks in .kiro/specs/kingmoth/tasks.md are implemented.
 include(":core")
+include(":protocol")
+include(":server")
