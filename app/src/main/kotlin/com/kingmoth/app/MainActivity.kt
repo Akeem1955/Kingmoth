@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Today
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -34,6 +35,7 @@ import com.kingmoth.core.config.ConfigLoadResult
 import com.kingmoth.data.AuthRepository
 import com.kingmoth.feature.account.AccountScreen
 import com.kingmoth.feature.fitness.DashboardScreen
+import com.kingmoth.feature.workout.WorkoutScreen
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
@@ -124,6 +126,7 @@ enum class Destination(
     val icon: ImageVector,
 ) {
     TODAY("today", "Today", Icons.Filled.Today),
+    WORKOUT("workout", "Workout", Icons.Filled.FitnessCenter),
 }
 
 @Composable
@@ -148,6 +151,7 @@ private fun MainNavigation(nav: NavHostController = rememberNavController()) {
     ) { padding ->
         NavHost(nav, startDestination = Destination.TODAY.route, modifier = Modifier.padding(padding)) {
             composable(Destination.TODAY.route) { DashboardScreen() }
+            composable(Destination.WORKOUT.route) { WorkoutScreen() }
         }
     }
 }
