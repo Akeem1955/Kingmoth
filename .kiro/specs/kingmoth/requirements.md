@@ -49,7 +49,7 @@ All balance values these requirements refer to (multipliers, caps, thresholds, i
 - **Daily_Nutrient_Goals**: The player's daily targets for calories, protein, carbohydrates and fat, set within the ranges defined in the nutrition configuration.
 - **Nutrition_Bonus**: The effect granted for the rest of a Calendar_Day when that day's Food_Log totals meet the Daily_Nutrient_Goals within the tolerances defined in the nutrition configuration. It is an attack and armor bonus, defined in the conversion table, applied to Mode 2 and Mode 4 Fighters.
 - **KingMoth_Server**: The Ktor backend that hosts the Workout_Ledger, the Matchmaking_Service and the Nutrition_Proxy.
-- **Nutrition_Proxy**: The KingMoth_Server endpoints that query USDA FoodData Central and the Gemini API with API keys held only on the server.
+- **Nutrition_Proxy**: The KingMoth_Server endpoints that query the Gemini API with an API key held only on the server.
 - **Food_Photo**: A photo of a meal that the player takes or picks in the food log to identify its foods.
 - **Self_Reported**: Describes data the phone cannot verify: Hydration_Entries, Food_Log entries and records imported from Health Connect.
 - **Challenge_Bonus**: The stat bonus, defined in the conversion table, granted for a completed Daily_Challenge or Run_Challenge.
@@ -415,7 +415,7 @@ All balance values these requirements refer to (multipliers, caps, thresholds, i
 1. WHEN the player scans a food barcode with the camera, THE KingMoth_App SHALL decode the barcode on the device and SHALL query the Open Food Facts API for the product.
 2. WHEN a product is found, THE KingMoth_App SHALL display the product name, serving size, calories, protein, carbohydrates, fat and every other nutrient value that the data source provides.
 3. IF Open Food Facts returns no product for a scanned barcode, THEN THE KingMoth_App SHALL display a message that the product was not found and SHALL offer a text search.
-4. WHEN the player enters a food text search, THE KingMoth_App SHALL query USDA FoodData Central through the Nutrition_Proxy and SHALL display the matching foods with their calories and nutrients per serving.
+4. WHEN the player enters a food text search, THE KingMoth_App SHALL query the Nutrition_Proxy, which SHALL ask the Gemini API for matching foods with their calories and nutrients, and SHALL display the matching foods with their calories and nutrients per serving.
 5. WHEN the player selects a food, an amount and a meal type, THE KingMoth_App SHALL save a Food_Log entry with a unique identifier, the time, and calories and nutrients scaled to the selected amount.
 6. IF the Open Food Facts API or the Nutrition_Proxy fails or does not respond within 10 seconds, THEN THE KingMoth_App SHALL display an error with a retry action, SHALL display no nutrient values for the failed request, and SHALL offer manual entry of a food name, calories, protein, carbohydrates and fat.
 7. IF camera permission is denied when the player opens the barcode scanner, THEN THE KingMoth_App SHALL display a message that scanning needs camera access and SHALL offer the text search and manual entry.
@@ -423,9 +423,9 @@ All balance values these requirements refer to (multipliers, caps, thresholds, i
 9. WHEN a Calendar_Day's Food_Log totals meet every Daily_Nutrient_Goal within the tolerances defined in the nutrition configuration, THE KingMoth_App SHALL grant the Nutrition_Bonus once for the rest of that Calendar_Day.
 10. IF an edit or deletion means the Calendar_Day's Food_Log totals no longer meet the Daily_Nutrient_Goals, THEN THE KingMoth_App SHALL remove that day's Nutrition_Bonus for every Match and Stage started afterwards.
 11. THE KingMoth_App SHALL label every Food_Log entry as Self_Reported and SHALL NOT apply Food_Log entries or the Nutrition_Bonus to Mode 1 or Mode 3.
-12. WHEN the player takes or selects a Food_Photo, THE KingMoth_App SHALL send it to the Nutrition_Proxy, which SHALL identify each visible food with the Gemini API and SHALL return each food with an estimated amount in grams and its calories and nutrients from USDA FoodData Central.
+12. WHEN the player takes or selects a Food_Photo, THE KingMoth_App SHALL send it to the Nutrition_Proxy, which SHALL identify each visible food with the Gemini API and SHALL return each food with an estimated amount in grams and its calories and nutrients per 100 g from the Gemini API.
 13. WHEN Food_Photo results are shown, THE KingMoth_App SHALL let the player confirm, edit the amount of, or remove each identified food, and SHALL save a Food_Log entry only for each food the player confirms.
-14. IF the Gemini API identifies no food in a Food_Photo, or no identified food matches a USDA FoodData Central entry, THEN THE KingMoth_App SHALL display a message that no food was recognized and SHALL offer the text search and manual entry.
+14. IF the Gemini API identifies no food in a Food_Photo, THEN THE KingMoth_App SHALL display a message that no food was recognized and SHALL offer the text search and manual entry.
 15. IF the Nutrition_Proxy photo request fails or does not respond within 20 seconds, THEN THE KingMoth_App SHALL display an error with a retry action, SHALL display no nutrient values for the failed request, and SHALL offer the text search and manual entry.
 
 ### Requirement 20: Mode 4: Campaign

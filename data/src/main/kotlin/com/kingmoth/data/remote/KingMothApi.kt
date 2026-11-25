@@ -174,7 +174,7 @@ class GameApi(
 class NutritionApi(
     private val client: ApiClient,
 ) {
-    /** Searches foods by name through USDA FoodData Central. */
+    /** Searches foods by name. The Nutrition_Proxy asks Gemini for the nutrient values. */
     suspend fun search(query: String): ApiResult<FoodCandidatesDto> =
         client.authed { token ->
             client.http.get("${client.baseUrl}/nutrition/search") { auth(token).parameter("q", query) }

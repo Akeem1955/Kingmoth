@@ -91,7 +91,7 @@ fun buildServices(
         play = PlayServices(ratings, RankedService(game, stats, ratings, infra.scope, infra.clock)),
         nutrition =
             NutritionServices(
-                NutritionProxy(infra.http, config.usdaApiKey, config.geminiApiKey, config.geminiModel),
+                NutritionProxy(infra.http, config.geminiApiKey, config.geminiModel),
                 game.nutrition.photoMaxBytes,
             ),
     )

@@ -24,7 +24,7 @@ KingMoth is a standalone fitness app with a game built on top of it.
 | Menus, fitness screens and HUD chrome outside the fight | Jetpack Compose |
 | Run tracking | Fused Location Provider (`play-services-location`), `TYPE_STEP_COUNTER` sensor, a foreground service of type `location` |
 | Health data import | Health Connect (`androidx.health.connect:connect-client`), steps and hydration read only |
-| Food lookup | ML Kit barcode scanning (bundled model, on device), Open Food Facts API (called from the client), USDA FoodData Central and the Gemini API for Food_Photo recognition (both called only through the server Nutrition_Proxy) |
+| Food lookup | ML Kit barcode scanning (bundled model, on device), Open Food Facts API (called from the client), the Gemini API for text search and Food_Photo recognition, including nutrient values (called only through the server Nutrition_Proxy) |
 | Run map | Maps Compose (Google Maps SDK for Android), with an API key restricted to the app package and signing certificate |
 | Server | Kotlin on Ktor (WebSocket for matches, REST for ledger, accounts, leaderboard, activity and the Nutrition_Proxy), PostgreSQL on Cloud SQL, deployed on Cloud Run |
 | Shared code | A pure-Kotlin/JVM `core` Gradle module (Stat_Converter, Combat_Engine, rating, validators, run plausibility, daily pool, challenge rotation, campaign rules, config loading) used by both client and server |
@@ -123,13 +123,11 @@ flowchart LR
     SYNC[CampaignSync]
     CORE2[core: Stat_Converter, Combat_Engine,<br/>RunPlausibility, DailyPool]
   end
-  USDA[(USDA FoodData Central)]
   GEM[(Gemini API)]
   OFFAPI[(Open Food Facts API)]
   SM[(Secret Manager)]
   DATA -- "Rep, run, hydration, food records (REST)" --> API
   DATA -- "food search" --> PROXY
-  PROXY --> USDA
   PROXY --> GEM
   SM --> PROXY
   OFF --> OFFAPI
@@ -460,14 +458,14 @@ Only Rep records, Run_Records, Hydration_Entries, Food_Log entries, Stage result
 ### Food_Log and Nutrition_Proxy (Req 19)
 
 - **Barcode.** The ML Kit barcode scanner uses the bundled model, so it works offline for decoding (formats EAN-13, EAN-8, UPC-A, UPC-E). The Open Food Facts product endpoint (`/api/v2/product/{barcode}`) is called from the client with a descriptive `User-Agent`, as Open Food Facts asks of API users (Req 19.1 to 19.3).
-- **Search.** `GET /nutrition/search?q=` on the KingMoth_Server is the Nutrition_Proxy. It calls the USDA FoodData Central search API with the key read from Google Secret Manager at startup, so the key is never in the APK. The proxy rate-limits per account and returns only name, serving and nutrients (Req 19.4).
+- **Search.** `GET /nutrition/search?q=` on the KingMoth_Server is the Nutrition_Proxy. It asks the Gemini API, under a JSON response schema, for matching foods with calories and macros per 100 g and a typical serving weight. The key is read from Google Secret Manager at startup, so it is never in the APK. USDA FoodData Central is not used (user decision: AI estimates are accurate enough for the game). The proxy rate-limits per account and returns only name, serving and nutrients (Req 19.4).
 - **Failures.** A 10 s timeout or an error gives an error state with retry and no nutrient numbers. Manual entry is offered and saved with `source = MANUAL` (Req 19.6, 19.7).
 - `NutrientMath.scale(per100g, grams)` scales nutrients to the eaten amount (Req 19.5).
 - `DailyBonusEvaluator.nutrition(entries, goals, tolerances)` decides the Nutrition_Bonus. Its revoke behavior matches Rejuvenation (Req 19.9, 19.10).
 - **Photo recognition** (Req 19.12 to 19.15). `POST /nutrition/photo` takes one JPEG (resized on the device to at most 1024 px on the long side, at most 1 MB).
   - The server sends it to the Gemini API `generateContent` endpoint with a JSON response schema: a list of `{name, estimatedGrams}`. The model id (default `gemini-4-hydrogen`) is environment configuration, and the API key is read from Secret Manager.
-  - Each name is then looked up in USDA FoodData Central, so the calories and nutrients come from USDA and not from the model.
-  - Names with no USDA match are dropped. An empty result produces "no food recognized".
+  - Gemini returns each food with calories and macros per 100 g and an estimated weight, under the same JSON response schema as search. Entries with a missing or negative value are dropped.
+  - An empty result produces "no food recognized".
   - The photo is held in memory only for the request and never written to storage or logs (Req 12.10).
   - The client shows the candidates for the player to confirm, edit or remove, and saves only confirmed foods (Req 19.13).
 
@@ -494,7 +492,7 @@ data class HydrationEntry(val recordId: UUID, val ts: Instant, val ml: Int, val 
 data class FoodLogEntry(
     val recordId: UUID, val ts: Instant, val meal: MealType, val name: String, val grams: Int,
     val kcal: Int, val proteinG: Int, val carbsG: Int, val fatG: Int,
-    val otherNutrients: Map<String, Double>, val source: FoodSource                // OPEN_FOOD_FACTS | USDA | MANUAL
+    val otherNutrients: Map<String, Double>, val source: FoodSource                // OPEN_FOOD_FACTS | GEMINI | MANUAL
 )
 data class StageResult(
     val resultId: UUID, val stageId: String, val day: LocalDate, val seed: Long, val inputLog: ByteArray,
@@ -600,8 +598,8 @@ REST endpoints added for the fitness features:
 | `POST /runs` | Batch of Run_Records with fixes and steps. The server computes distance and status. A client `status` or `distanceM` field is rejected (Req 13.9). |
 | `POST /hydration`, `PUT /hydration/{id}`, `DELETE /hydration/{id}` | Hydration_Entries (idempotent on `recordId`) |
 | `POST /food`, `PUT /food/{id}`, `DELETE /food/{id}` | Food_Log entries (idempotent on `recordId`) |
-| `GET /nutrition/search?q=` | Nutrition_Proxy to USDA FoodData Central |
-| `POST /nutrition/photo` | Nutrition_Proxy: Gemini identifies foods in a Food_Photo, USDA supplies nutrients. The photo is not stored. |
+| `GET /nutrition/search?q=` | Nutrition_Proxy: Gemini returns matching foods with nutrients |
+| `POST /nutrition/photo` | Nutrition_Proxy: Gemini identifies foods in a Food_Photo and supplies their nutrients. The photo is not stored. |
 | `GET /days/{date}` and `GET /history?from=&to=&bucket=day\|week\|month` | DaySummary and aggregated history |
 | `GET /stats?scope=lifetime\|campaign-day` | Server-derived Fighter_Stats, Stamina and Energy_Pool. Never accepted from the client (Req 13.10). |
 | `POST /campaign/results` | Stage results for replay verification (Req 20.12, 20.13) |
@@ -1023,8 +1021,8 @@ For any sequence of Run_Record, Hydration_Entry and Food_Log submissions with re
 | Mock location or implausible steps | Mark the run unverified, show the reason, and give no Stamina. |
 | Open Food Facts product not found | Show "product not found" and offer text search. |
 | Open Food Facts or Nutrition_Proxy error or 10 s timeout | Show an error with retry and no nutrient numbers, and offer manual entry. |
-| USDA or Gemini key missing from Secret Manager | The server fails startup with a named error. |
-| Gemini finds no food, or nothing matches USDA | Show "no food recognized" and offer text search and manual entry. |
+| Gemini key missing from Secret Manager | The server fails startup with a named error. |
+| Gemini finds no food | Show "no food recognized" and offer text search and manual entry. |
 | Photo request error or 20 s timeout | Show an error with retry and no nutrient numbers, and offer text search and manual entry. |
 | Map fails to load | Keep recording and showing numbers, and show a map-unavailable indicator. |
 | Stage energy exhausted | Show the exhausted message, offer to end the Stage, and link to workouts and runs. |
@@ -1085,7 +1083,7 @@ All tests follow the real-implementations-only steering rule. No mocking librari
   - disconnect and reconnect
   - authoritative state (Req 13.1 to 13.3)
 - Duel flow with two clients: invitation, synchronized start within 1 s, opponent Rep display within 5 s (Req 11.3, 11.5, 11.12).
-- **Nutrition:** real calls to the Open Food Facts API for known barcodes and an unknown barcode, real calls through the deployed Nutrition_Proxy to USDA FoodData Central, and real Food_Photo requests to Gemini with photos of real meals stored in Git LFS (Req 19.1 to 19.4, 19.12 to 19.15). These tests run in CI with the USDA key from Secret Manager and are rate-limited.
+- **Nutrition:** real calls to the Open Food Facts API for known barcodes and an unknown barcode, real calls through the deployed Nutrition_Proxy to Gemini for text search. Food_Photo tests are skipped by user decision (Req 19.1 to 19.4, 19.12 to 19.15). These tests run in CI with the Gemini key from Secret Manager.
 - **Run ingestion:** recorded real GPS runs (fix logs and step counts captured on the Pixel 6a, stored in Git LFS) are posted to the server, which must reproduce the client's plausibility verdict (Req 13.9, 17).
 - **Campaign sync:** Stage results recorded on a device are posted, and the server replay must match. A result whose records are then rejected must be revoked (Req 20.12, 20.13).
 
@@ -1101,7 +1099,7 @@ All tests follow the real-implementations-only steering rule. No mocking librari
 
 ### Open items
 
-- **API keys:** the user supplies the Gemini, USDA and Maps keys and the hosted dev and test environment credentials before integration tests run. Code reads them from Secret Manager (server) or build-time environment (Maps), so no key is in the repository.
+- **API keys:** the user supplies the Gemini and Maps keys and the hosted dev and test environment credentials before integration tests run. Code reads them from Secret Manager (server) or build-time environment (Maps), so no key is in the repository.
 - **Real art assets** must exist before the matching features can ship. No placeholders are allowed:
   - Versus_Style Fighter sprites, portraits and the mountain and temple Arenas
   - Campaign_Style HUD frame, emblem, Stage backgrounds and enemy sprites

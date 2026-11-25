@@ -65,7 +65,6 @@ object TestServer {
             dbPassword = password,
             jwtSecret = randomSecret(),
             jwtIssuer = "kingmoth-test",
-            usdaApiKey = System.getenv("KINGMOTH_USDA_API_KEY")?.takeIf { it.isNotBlank() },
             geminiApiKey = System.getenv("KINGMOTH_GEMINI_API_KEY")?.takeIf { it.isNotBlank() },
             geminiModel = System.getenv("KINGMOTH_GEMINI_MODEL")?.takeIf { it.isNotBlank() },
         )

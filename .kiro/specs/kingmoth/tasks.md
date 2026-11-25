@@ -103,8 +103,8 @@ Tasks build inward-out: the pure `core` module first (fully testable on the JVM)
     - _Requirements: 12.1 to 12.6, 12.9_
   - [x] 11.3 Workout_Ledger ingestion for all record types with deduplication and server-side run plausibility; stats endpoint
     - _Requirements: 3.4, 3.6, 13.9 to 13.11, 17.12_
-  - [x] 11.4 Nutrition_Proxy: USDA search and Gemini Food_Photo recognition with USDA nutrient lookup, rate limiting, no photo storage
-    - Needs: USDA and Gemini API keys in Secret Manager (ask the user)
+  - [x] 11.4 Nutrition_Proxy: Gemini food search and Food_Photo recognition with nutrient values, no photo storage
+    - Gemini key is in Secret Manager
     - _Requirements: 12.10, 19.4, 19.12 to 19.15_
   - [ ] 11.5 Matchmaking: `MatchHost` WebSocket at 30 Hz, ranked queue, rating and Leaderboard, Tournament lifecycle, Duel manager
     - _Requirements: 9, 10, 11, 13.1 to 13.8_
@@ -148,7 +148,7 @@ Tasks build inward-out: the pure `core` module first (fully testable on the JVM)
   - _Requirements: 17, 18_
 
 - [ ] 18. Implement `feature-nutrition`
-  - ML Kit barcode scanner, Open Food Facts lookup, USDA search, Food_Photo capture and confirm screen, manual entry, Food_Log and totals
+  - ML Kit barcode scanner, Open Food Facts lookup, Gemini food search, Food_Photo capture and confirm screen, manual entry, Food_Log and totals
   - _Requirements: 19_
 
 - [ ] 19. Implement `feature-modes`

@@ -13,7 +13,7 @@ KingMoth is a native Android fitness app and game (Kotlin) with a Ktor server. D
 - Combat rendering: custom SurfaceView, fixed 30 Hz, internal 240x180 image, integer nearest-neighbor scaling, for both the Versus_Style and the Campaign_Style.
 - Run tracking: Fused Location Provider (`play-services-location`), the `TYPE_STEP_COUNTER` sensor, and a foreground service of type `location`.
 - Health data: Health Connect (`androidx.health.connect:connect-client`), read only, steps and hydration.
-- Food: ML Kit barcode scanning (bundled model), and the Open Food Facts API called from the client. USDA FoodData Central and the Gemini API (Food_Photo recognition) are called only through the server.
+- Food: ML Kit barcode scanning (bundled model), and the Open Food Facts API called from the client. The Gemini API (food search and Food_Photo recognition, including nutrient values) is called only through the server. USDA FoodData Central is not used (user decision).
 - Run map: Maps Compose (Google Maps SDK). The Maps key comes from the `MAPS_API_KEY` build environment or an untracked `secrets.properties`, and is restricted to the app package and signing certificate.
 - Background work: WorkManager (outbox sync, water reminders). Local storage: Room and DataStore.
 - Dependency injection: Hilt.
@@ -21,8 +21,8 @@ KingMoth is a native Android fitness app and game (Kotlin) with a Ktor server. D
 
 ## Server
 - Ktor. WebSocket for online matches. REST for the Workout_Ledger, activity records, accounts, the leaderboard, Campaign sync and the Nutrition_Proxy.
-- The Nutrition_Proxy calls USDA FoodData Central and the Gemini API (`generateContent` with a JSON response schema). The Gemini model id is environment configuration. Both API keys are read from Google Secret Manager and are never shipped in the APK.
-- Database: PostgreSQL on Google Cloud SQL.
+- The Nutrition_Proxy calls the Gemini API (`generateContent` with a JSON response schema) for food search and Food_Photos, and Gemini supplies the nutrient values. The Gemini model id is environment configuration. The key is read from Google Secret Manager and is never shipped in the APK.
+- Database: PostgreSQL on Google Cloud SQL. Instance `kingmoth-db` (connection `tunjiax-wallet-482614:europe-west1:kingmoth-db`): PostgreSQL 17, Enterprise edition, `db-f1-micro`, 10 GB HDD, zonal, no automated backups (the cheapest tier, chosen by the user). Databases `kingmoth_dev` and `kingmoth_test`, user `kingmoth` with its password in `kingmoth-db-password`. No authorized networks: connect through the Cloud SQL Auth Proxy or from Cloud Run.
 - Authentication: own auth in Ktor. Hashed credentials and JWT issued by the server. Username rules come from the requirements (3 to 20 characters, letters, digits, underscores, unique case-insensitively).
 
 ## Shared
@@ -32,11 +32,11 @@ KingMoth is a native Android fitness app and game (Kotlin) with a Ktor server. D
 ## Infrastructure
 - Cloud only, on Google Cloud (server on Cloud Run, database on Cloud SQL). There is no local database or local server for development. Developers work against real hosted dev environments.
 - Source hosting and CI: GitHub and GitHub Actions.
-- Secrets: Google Secret Manager (database credentials, JWT signing key, USDA API key, Gemini API key).
-- Project: `tunjiax-wallet-482614` (chosen by the user; shared with another app). Every KingMoth resource is named with a `kingmoth-` prefix and secrets carry the label `app=kingmoth`. Secret names: `kingmoth-db-password`, `kingmoth-jwt-secret`, `kingmoth-gemini-api-key`, `kingmoth-usda-api-key`. The Gemini model id is `gemini-4-hydrogen`.
+- Secrets: Google Secret Manager (database credentials, JWT signing key, Gemini API key).
+- Project: `tunjiax-wallet-482614` (chosen by the user; shared with another app). Every KingMoth resource is named with a `kingmoth-` prefix and secrets carry the label `app=kingmoth`. Secret names: `kingmoth-db-password`, `kingmoth-jwt-secret`, `kingmoth-gemini-api-key`. The Gemini model id is `gemini-4-hydrogen`.
 - API keys: `kingmoth-gemini` (Gemini API only) and `kingmoth-maps-android` (Maps SDK for Android only, restricted to `com.kingmoth.app` and the signing certificate; the release certificate must be added before release).
 
 ## Testing tools
 - Kotest Property for property-based tests (100 or more iterations per property).
-- Real PostgreSQL: the hosted test instance when `KINGMOTH_TEST_DATABASE_URL` is set, otherwise a real PostgreSQL server binary started on the developer machine for the test run (approved by the user while no hosted test instance exists). Real Ktor server (Ktor test host running the real application module), real MediaPipe model, real Open Food Facts, USDA FoodData Central and Gemini APIs.
+- Real PostgreSQL: the hosted test instance when `KINGMOTH_TEST_DATABASE_URL` is set, otherwise a real PostgreSQL server binary started on the developer machine for the test run (approved by the user while no hosted test instance exists). Real Ktor server (Ktor test host running the real application module), real MediaPipe model, real Open Food Facts and Gemini APIs. The Gemini photo test is skipped by user decision.
 - Macrobenchmark for frame timing on the Pixel 6a.

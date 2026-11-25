@@ -68,8 +68,8 @@ public enum class FoodSource {
     @SerialName("open_food_facts")
     OPEN_FOOD_FACTS,
 
-    @SerialName("usda")
-    USDA,
+    @SerialName("gemini")
+    GEMINI,
 
     @SerialName("manual")
     MANUAL,

@@ -8,7 +8,6 @@ data class ServerConfig(
     val dbPassword: String,
     val jwtSecret: String,
     val jwtIssuer: String,
-    val usdaApiKey: String?,
     val geminiApiKey: String?,
     val geminiModel: String?,
 )
@@ -39,7 +38,6 @@ object ServerConfigLoader {
     object Secrets {
         const val DB_PASSWORD = "kingmoth-db-password"
         const val JWT_SECRET = "kingmoth-jwt-secret"
-        const val USDA_API_KEY = "kingmoth-usda-api-key"
         const val GEMINI_API_KEY = "kingmoth-gemini-api-key"
     }
 
@@ -57,11 +55,9 @@ object ServerConfigLoader {
             value: String?,
             name: String,
         ) = value?.takeIf { it.isNotBlank() } ?: throw StartupConfigException("Missing required configuration '$name'")
-        val usda = secrets.read(Secrets.USDA_API_KEY)
         val gemini = secrets.read(Secrets.GEMINI_API_KEY)
         val model = env(Env.GEMINI_MODEL)
         if (nutritionRequired) {
-            required(usda, Secrets.USDA_API_KEY)
             required(gemini, Secrets.GEMINI_API_KEY)
             required(model, Env.GEMINI_MODEL)
         }
@@ -80,7 +76,6 @@ object ServerConfigLoader {
             dbPassword = required(secrets.read(Secrets.DB_PASSWORD), Secrets.DB_PASSWORD),
             jwtSecret = jwtSecret,
             jwtIssuer = required(env(Env.JWT_ISSUER), Env.JWT_ISSUER),
-            usdaApiKey = usda,
             geminiApiKey = gemini,
             geminiModel = model,
         )
