@@ -36,6 +36,8 @@ import io.github.sceneview.FrameRatePolicy
 import io.github.sceneview.ModelLoadState
 import io.github.sceneview.SceneView
 import io.github.sceneview.math.Position
+import io.github.sceneview.node.ModelNode as SceneModelNode
+import io.github.sceneview.rememberCameraManipulator
 import io.github.sceneview.rememberCameraNode
 import io.github.sceneview.rememberEngine
 import io.github.sceneview.rememberModelLoadState
@@ -63,6 +65,19 @@ private enum class CaterpillarAnimation(
     REJUVENATE("Rejuvenate"),
 }
 
+private class AnimationPlayer {
+    var node: SceneModelNode? = null
+
+    fun play(
+        animation: CaterpillarAnimation,
+        loop: Boolean,
+    ) {
+        val modelNode = node ?: return
+        CaterpillarAnimation.entries.forEach { modelNode.stopAnimation(it.clipName) }
+        modelNode.playAnimation(animation.clipName, speed = 1f, loop = loop)
+    }
+}
+
 @Composable
 private fun Viewer() {
     val engine = rememberEngine()
@@ -73,15 +88,19 @@ private fun Viewer() {
             position = Position(0f, 0f, CAMERA_DISTANCE_METERS)
             lookAt(Position(0f, 0f, 0f))
         }
+    val cameraManipulator =
+        rememberCameraManipulator(
+            orbitHomePosition = Position(0f, 0f, CAMERA_DISTANCE_METERS),
+            targetPosition = Position(0f, 0f, 0f),
+        )
+    val player = remember { AnimationPlayer() }
     var selected by remember { mutableStateOf(CaterpillarAnimation.IDLE) }
-    var active by remember { mutableStateOf<CaterpillarAnimation?>(CaterpillarAnimation.IDLE) }
     var loop by remember { mutableStateOf(true) }
     var playback by remember { mutableIntStateOf(0) }
-    LaunchedEffect(playback) {
-        if (playback > 0) {
-            active = null
+    LaunchedEffect(loadState, playback) {
+        if (loadState is ModelLoadState.Ready) {
             withFrameNanos { }
-            active = selected
+            player.play(selected, loop)
         }
     }
 
@@ -105,7 +124,7 @@ private fun Viewer() {
                         engine = engine,
                         modelLoader = modelLoader,
                         cameraNode = cameraNode,
-                        cameraManipulator = null,
+                        cameraManipulator = cameraManipulator,
                         autoCenterContent = false,
                         autoFitContent = false,
                         frameRatePolicy = FrameRatePolicy.OnDemand(maxFps = MAX_FPS),
@@ -113,10 +132,9 @@ private fun Viewer() {
                         ModelNode(
                             modelInstance = loadState.instance,
                             autoAnimate = false,
-                            animationName = active?.clipName,
-                            animationLoop = loop,
                             scaleToUnits = MODEL_SIZE_METERS,
                             centerOrigin = Position(0f, 0f, 0f),
+                            apply = { player.node = this },
                         )
                     }
             }
@@ -182,6 +200,6 @@ private fun Controls(
             }
             Button(onClick = onPlay) { Text("Play ${selected.clipName}") }
         }
-        Text("Choose an animation, then tap Play", color = Color.LightGray)
+        Text("Drag to rotate • Pinch to zoom", color = Color.LightGray)
     }
 }
