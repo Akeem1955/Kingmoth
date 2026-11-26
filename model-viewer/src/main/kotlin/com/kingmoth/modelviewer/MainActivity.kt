@@ -21,12 +21,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -34,12 +35,15 @@ import androidx.compose.ui.unit.dp
 import io.github.sceneview.FrameRatePolicy
 import io.github.sceneview.ModelLoadState
 import io.github.sceneview.SceneView
+import io.github.sceneview.math.Position
+import io.github.sceneview.rememberCameraNode
 import io.github.sceneview.rememberEngine
 import io.github.sceneview.rememberModelLoadState
 import io.github.sceneview.rememberModelLoader
 
 private const val MODEL = "caterpillar.glb"
 private const val MODEL_SIZE_METERS = 1.5f
+private const val CAMERA_DISTANCE_METERS = 3f
 private const val MAX_FPS = 30
 
 class MainActivity : ComponentActivity() {
@@ -64,9 +68,22 @@ private fun Viewer() {
     val engine = rememberEngine()
     val modelLoader = rememberModelLoader(engine)
     val loadState = rememberModelLoadState(modelLoader, MODEL)
+    val cameraNode =
+        rememberCameraNode(engine) {
+            position = Position(0f, 0f, CAMERA_DISTANCE_METERS)
+            lookAt(Position(0f, 0f, 0f))
+        }
     var selected by remember { mutableStateOf(CaterpillarAnimation.IDLE) }
+    var active by remember { mutableStateOf<CaterpillarAnimation?>(CaterpillarAnimation.IDLE) }
     var loop by remember { mutableStateOf(true) }
     var playback by remember { mutableIntStateOf(0) }
+    LaunchedEffect(playback) {
+        if (playback > 0) {
+            active = null
+            withFrameNanos { }
+            active = selected
+        }
+    }
 
     Surface(Modifier.fillMaxSize(), color = Color(0xFF121212)) {
         Box(Modifier.fillMaxSize()) {
@@ -87,18 +104,20 @@ private fun Viewer() {
                         modifier = Modifier.fillMaxSize(),
                         engine = engine,
                         modelLoader = modelLoader,
-                        autoFitContent = true,
+                        cameraNode = cameraNode,
+                        cameraManipulator = null,
+                        autoCenterContent = false,
+                        autoFitContent = false,
                         frameRatePolicy = FrameRatePolicy.OnDemand(maxFps = MAX_FPS),
                     ) {
-                        key(selected, playback, loop) {
-                            ModelNode(
-                                modelInstance = loadState.instance,
-                                autoAnimate = false,
-                                animationName = selected.clipName,
-                                animationLoop = loop,
-                                scaleToUnits = MODEL_SIZE_METERS,
-                            )
-                        }
+                        ModelNode(
+                            modelInstance = loadState.instance,
+                            autoAnimate = false,
+                            animationName = active?.clipName,
+                            animationLoop = loop,
+                            scaleToUnits = MODEL_SIZE_METERS,
+                            centerOrigin = Position(0f, 0f, 0f),
+                        )
                     }
             }
             Controls(
@@ -163,6 +182,6 @@ private fun Controls(
             }
             Button(onClick = onPlay) { Text("Play ${selected.clipName}") }
         }
-        Text("Drag to rotate • Pinch to zoom", color = Color.LightGray)
+        Text("Choose an animation, then tap Play", color = Color.LightGray)
     }
 }
