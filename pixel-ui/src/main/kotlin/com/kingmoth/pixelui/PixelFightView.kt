@@ -12,8 +12,7 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import com.kingmoth.core.combat.Action
 import com.kingmoth.core.combat.Side
-import com.kingmoth.core.display.PixelLayout
-import com.kingmoth.core.display.PixelScaler
+import com.kingmoth.core.display.PixelRect
 
 /** Advances a Match by one tick with the local player's inputs and returns what to draw. */
 fun interface FightDriver {
@@ -44,7 +43,6 @@ class PixelFightView(
         }
     private val src = Rect(0, 0, VersusScene.WIDTH, VersusScene.HEIGHT)
     private val dst = Rect()
-    private var layout: PixelLayout? = null
     private var running = false
     private var lastNanos = 0L
     private var pending = 0L
@@ -64,10 +62,21 @@ class PixelFightView(
         width: Int,
         height: Int,
     ) {
-        val l = PixelScaler.layout(width, height, VersusScene.WIDTH, VersusScene.HEIGHT)
-        layout = l
-        dst.set(l.image.left, l.image.top, l.image.left + l.image.width, l.image.top + l.image.height)
-        controls.layout(width, height, l.image)
+        // Cover the whole screen with the smallest whole scale that fills its width. On a phone that crops a little
+        // at the sides and the sky above the HUD, never the floor.
+        val scale = maxOf(ceilDiv(width, VersusScene.WIDTH), ceilDiv(height, VersusScene.HEIGHT))
+        val visibleW = minOf(VersusScene.WIDTH, ceilDiv(width, scale))
+        val visibleH = minOf(VersusScene.HEIGHT, ceilDiv(height, scale))
+        val left = (VersusScene.WIDTH - visibleW) / 2
+        // Crop the sky rather than the floor: keep the rows down to just below the Fighters' feet.
+        val top = (VIEW_BOTTOM - visibleH).coerceIn(0, VersusScene.HEIGHT - visibleH)
+        val viewport = PixelRect(left, top, visibleW, visibleH)
+        scene.viewport = viewport
+        src.set(left, top, left + visibleW, top + visibleH)
+        val dstLeft = (width - visibleW * scale) / 2
+        val dstTop = (height - visibleH * scale) / 2
+        dst.set(dstLeft, dstTop, dstLeft + visibleW * scale, dstTop + visibleH * scale)
+        controls.layout(width, height, PixelRect(dstLeft, dstTop, visibleW * scale, visibleH * scale))
         if (!running) {
             running = true
             lastNanos = 0L
@@ -122,7 +131,15 @@ class PixelFightView(
     private companion object {
         const val NANOS_PER_SECOND = 1_000_000_000L
 
+        /** The lowest image row kept on screen: a little below where the Arena floor meets the viewer. */
+        const val VIEW_BOTTOM = 166
+
         // After a pause, skip ahead rather than replaying many ticks at once.
         const val MAX_CATCH_UP_NANOS = 250_000_000L
     }
 }
+
+private fun ceilDiv(
+    a: Int,
+    b: Int,
+): Int = (a + b - 1) / b

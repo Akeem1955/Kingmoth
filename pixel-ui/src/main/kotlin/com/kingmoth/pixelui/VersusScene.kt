@@ -25,7 +25,14 @@ class VersusScene(
     val image: Bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
 
     private val canvas = Canvas(image)
-    private val hud = HudLayout.versus(WIDTH, HEIGHT)
+    private var hud = HudLayout.versus(WIDTH, HEIGHT)
+
+    /** The part of the image the screen shows. The HUD is laid out inside it so nothing important is cropped. */
+    var viewport: PixelRect = PixelRect(0, 0, WIDTH, HEIGHT)
+        set(value) {
+            field = value
+            hud = HudLayout.versus(value.width, HEIGHT)
+        }
     private val poses = mapOf(Side.A to FighterPose(airTicks), Side.B to FighterPose(airTicks))
     private val pixels =
         Paint().apply {
@@ -113,6 +120,8 @@ class VersusScene(
     }
 
     private fun drawHud(frame: VersusFrame) {
+        canvas.save()
+        canvas.translate(viewport.left.toFloat(), viewport.top.toFloat())
         portrait(frame.left, hud.portraitA, mirrored = false)
         portrait(frame.right, hud.portraitB, mirrored = true)
         bar(hud.healthBarA, frame.left, fromRight = false)
@@ -126,6 +135,7 @@ class VersusScene(
         canvas.drawText("${frame.round}/$totalRounds", center, baseline(hud.roundCounter), text)
         canvas.drawText(frame.secondsLeft?.toString() ?: "SD", center, baseline(hud.timer), text)
         banner(frame)
+        canvas.restore()
     }
 
     /** "K.O." or "TIME" across the middle of the Arena while a round break is on. */
@@ -135,9 +145,9 @@ class VersusScene(
         text.textAlign = Paint.Align.CENTER
         text.textSize = BANNER_SIZE
         text.color = HUD_DARK
-        canvas.drawText(if (ko) "K.O." else "TIME", WIDTH / 2f + 1, BANNER_Y + 1, text)
+        canvas.drawText(if (ko) "K.O." else "TIME", viewport.width / 2f + 1, BANNER_Y + 1, text)
         text.color = HUD_YELLOW
-        canvas.drawText(if (ko) "K.O." else "TIME", WIDTH / 2f, BANNER_Y, text)
+        canvas.drawText(if (ko) "K.O." else "TIME", viewport.width / 2f, BANNER_Y, text)
         text.textSize = TEXT_SIZE
     }
 
@@ -197,7 +207,7 @@ class VersusScene(
         private const val EFFECT_OFFSET = 36
         private const val TEXT_SIZE = 8f
         private const val BANNER_SIZE = 24f
-        private const val BANNER_Y = 84f
+        private const val BANNER_Y = 60f
 
         // The HUD's four colors; with an Arena and two Fighters at 20 each, a screen stays within 64.
         private const val HUD_DARK = 0xFF1A1020.toInt()

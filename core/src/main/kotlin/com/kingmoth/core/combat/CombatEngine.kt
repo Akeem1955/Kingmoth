@@ -194,20 +194,29 @@ public class CombatEngine(
             val fighter = s.fighter(side)
             val other = s.fighter(side.opponent)
             val dash = specials.dashStep(fighter)
+            // High in a jump, a Fighter passes over the opponent instead of stopping against it.
+            val over = maxOf(fighter.height(table), other.height(table)) > table.airHitMaxHeight
             when {
                 dash != null -> {
                     val toward = if (other.x >= fighter.x) Dir.RIGHT else Dir.LEFT
-                    s = s.withFighter(side, fighter.copy(x = movedX(table, fighter.x, other.x, toward, dash)))
+                    s =
+                        s.withFighter(
+                            side,
+                            fighter.copy(x = movedX(table, fighter.x, other.x, toward.sign * dash, over)),
+                        )
                 }
                 dir != null && fighter.action == null && !fighter.blocking && !fighter.crouching ->
                     s =
                         s.withFighter(
                             side,
-                            fighter.copy(x = movedX(table, fighter.x, other.x, dir, table.moveSpeedPerTick)),
+                            fighter.copy(
+                                x = movedX(table, fighter.x, other.x, dir.sign * table.moveSpeedPerTick, over),
+                            ),
                         )
                 else -> Unit
             }
         }
+        s = separated(s, table)
         val facingA = if (s.a.x <= s.b.x) Dir.RIGHT else Dir.LEFT
         return s.copy(
             a = s.a.copy(facing = facingA),
@@ -373,18 +382,34 @@ private fun startFighter(
     )
 }
 
-/** A step of [distance] in [dir], kept inside the Arena and never through the opponent. */
+/** A signed [step] along the floor, kept inside the Arena and, unless [over] the opponent, never through it. */
 private fun movedX(
     table: CombatTable,
     x: Int,
     otherX: Int,
-    dir: Dir,
-    distance: Int,
+    step: Int,
+    over: Boolean,
 ): Int {
-    val target = (x + dir.sign * distance).coerceIn(0, table.arenaWidth)
-    val towardOther = (otherX - x) * dir.sign > 0
+    val target = (x + step).coerceIn(0, table.arenaWidth)
+    val towardOther = (otherX - x) * step > 0
     val gapAfter = kotlin.math.abs(otherX - target)
-    return if (towardOther && gapAfter < table.fighterWidth) x else target
+    return if (!over && towardOther && gapAfter < table.fighterWidth) x else target
+}
+
+/**
+ * Pushes Fighters apart when both are low enough to touch but closer than [CombatTable.fighterWidth], which only
+ * happens after one lands from a jump over the other. The one already on the left stays on the left.
+ */
+private fun separated(
+    s: MatchState,
+    table: CombatTable,
+): MatchState {
+    val low = s.a.height(table) <= table.airHitMaxHeight && s.b.height(table) <= table.airHitMaxHeight
+    if (!low || kotlin.math.abs(s.a.x - s.b.x) >= table.fighterWidth) return s
+    val aLeft = if (s.a.x != s.b.x) s.a.x < s.b.x else s.a.facing == Dir.RIGHT
+    val left = ((s.a.x + s.b.x) / 2 - table.fighterWidth / 2).coerceIn(0, table.arenaWidth - table.fighterWidth)
+    val right = left + table.fighterWidth
+    return s.copy(a = s.a.copy(x = if (aLeft) left else right), b = s.b.copy(x = if (aLeft) right else left))
 }
 
 /** The side that won the round this tick, or null for no winner yet or a tie. */
