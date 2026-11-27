@@ -1,7 +1,9 @@
 package com.kingmoth.feature.modes
 
-import android.app.Activity
 import android.content.pm.ActivityInfo
+import android.os.Build
+import android.view.WindowManager
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
@@ -31,10 +33,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kingmoth.core.combat.InputMapping
@@ -174,13 +178,37 @@ private fun Finished(
     }
 }
 
-/** Holds the screen in landscape while composed, and gives the orientation back afterwards. */
+/**
+ * Immersive fullscreen while composed: landscape, no status or navigation bars (a swipe from the edge shows them
+ * briefly), and drawing into the camera cutout. Everything is given back afterwards.
+ */
 @Composable
 private fun Landscape() {
-    val activity = LocalContext.current as? Activity ?: return
+    val activity = LocalActivity.current ?: return
     DisposableEffect(activity) {
-        val before = activity.requestedOrientation
+        val window = activity.window
+        val bars = WindowCompat.getInsetsController(window, window.decorView)
+        val orientation = activity.requestedOrientation
+        // Drawing into the camera cutout exists from Android 9; older phones simply keep it black.
+        val cutouts = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+        val cutout = if (cutouts) window.attributes.layoutInDisplayCutoutMode else null
         activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        onDispose { activity.requestedOrientation = before }
+        if (cutouts) {
+            window.attributes =
+                window.attributes.apply {
+                    layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+        }
+        bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        bars.hide(WindowInsetsCompat.Type.systemBars())
+        onDispose {
+            bars.show(WindowInsetsCompat.Type.systemBars())
+            if (cutouts &&
+                cutout != null
+            ) {
+                window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = cutout }
+            }
+            activity.requestedOrientation = orientation
+        }
     }
 }

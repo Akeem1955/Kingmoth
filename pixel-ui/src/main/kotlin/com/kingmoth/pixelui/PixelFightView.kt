@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
 import android.view.Choreographer
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -110,7 +111,10 @@ class PixelFightView(
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    override fun onTouchEvent(event: MotionEvent): Boolean = controls.onTouch(event) || super.onTouchEvent(event)
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (controls.onTouch(event)) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        return true
+    }
 
     private companion object {
         const val NANOS_PER_SECOND = 1_000_000_000L

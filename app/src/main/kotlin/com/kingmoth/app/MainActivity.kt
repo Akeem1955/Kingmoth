@@ -147,7 +147,8 @@ private fun MainNavigation(nav: NavHostController = rememberNavController()) {
     val entry by nav.currentBackStackEntryAsState()
     Scaffold(
         bottomBar = {
-            if (Destination.entries.size > 1) {
+            // The practice Match is fullscreen, so the tabs step aside there.
+            if (Destination.entries.size > 1 && entry?.destination?.route != PRACTICE_ROUTE) {
                 NavigationBar {
                     Destination.entries.forEach { d ->
                         NavigationBarItem(
