@@ -97,3 +97,25 @@ For effects leaving the body, generate a separate transparent strip in 96×96 ce
 For each fighter provide the approved design sheet, ten transparent animation strips, one 64×64 portrait and any listed ability effect strip. Preserve native PNG resolution, anatomy and palette. Do not convert to JPEG.
 
 **Start with Atlas Vane only. Send its design sheet before generating animation strips or the other nineteen fighters.**
+
+## Arena backgrounds
+
+Generate each arena separately with this prompt. Replace `[ARENA]`.
+
+```text
+Original 2D fighting-game arena background in late-2000s Java/J2ME pixel-art style, like Bruce Lee: Iron Fist (do not copy it). Side view, no characters, no text, no UI.
+
+Arena: [ARENA]
+
+Exactly 960×720 PNG, drawn on a 4× pixel grid (every art pixel is a crisp 4×4 block, so it downscales cleanly to 240×180). Hard edges, limited palette, no anti-aliasing, blur or gradients.
+
+Layout: the flat walkable floor spans the full width with its front edge at y=640; fighters stand on it. Keep the top 160 px calm and low-detail (HUD sits there). Keep the middle band behind the fighters slightly muted so moth fighters in orange, green, pink, black and red stay readable. Fully opaque, no transparency.
+```
+
+Arenas, saved as `arena_<id>.png`:
+
+1. `moonlit_shrine` — mountain temple courtyard at night, full moon, paper lanterns, stone floor.
+2. `ember_forge` — volcanic foundry with glowing lava channels and iron beams, dark metal floor.
+3. `silk_canopy` — giant forest canopy at dawn, webbed silk bridges, wooden platform floor.
+4. `lantern_market` — rooftop of a night market, hanging lanterns and city lights below, tiled roof floor.
+5. `ash_dunes` — desert ruins at sunset, broken pillars, cracked sandstone floor.
