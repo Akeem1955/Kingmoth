@@ -85,21 +85,24 @@ class PixelFightView(
         if (lastNanos != 0L) pending += (frameTimeNanos - lastNanos).coerceAtMost(MAX_CATCH_UP_NANOS)
         lastNanos = frameTimeNanos
         if (frame == null) pending = tickNanos
+        var stepped = false
         while (pending >= tickNanos) {
             pending -= tickNanos
             val next = driver.tick(controls.drain())
             frame = next
+            stepped = true
             next.winner?.takeIf { !ended }?.let {
                 ended = true
                 onMatchEnd(it)
             }
         }
-        frame?.let { render(it) }
+        // The scene advances animation state, so it is drawn once per tick; vsyncs in between reuse the image.
+        frame?.takeIf { stepped }?.let { scene.draw(it) }
+        if (frame != null) present()
         Choreographer.getInstance().postFrameCallback(this)
     }
 
-    private fun render(f: VersusFrame) {
-        scene.draw(f)
+    private fun present() {
         val canvas = holder.lockHardwareCanvas() ?: return
         try {
             canvas.drawColor(Color.BLACK)

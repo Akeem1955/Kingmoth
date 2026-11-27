@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -15,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
@@ -145,10 +147,12 @@ enum class Destination(
 @Composable
 private fun MainNavigation(nav: NavHostController = rememberNavController()) {
     val entry by nav.currentBackStackEntryAsState()
+    // The practice screen is fullscreen: no tabs, and it handles the system insets itself.
+    val fullscreen = entry?.destination?.route == PRACTICE_ROUTE
     Scaffold(
+        contentWindowInsets = if (fullscreen) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
         bottomBar = {
-            // The practice Match is fullscreen, so the tabs step aside there.
-            if (Destination.entries.size > 1 && entry?.destination?.route != PRACTICE_ROUTE) {
+            if (Destination.entries.size > 1 && !fullscreen) {
                 NavigationBar {
                     Destination.entries.forEach { d ->
                         NavigationBarItem(

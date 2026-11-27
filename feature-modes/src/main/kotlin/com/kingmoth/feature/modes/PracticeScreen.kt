@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -52,7 +53,21 @@ import kotlin.random.Random
 @Composable
 fun PracticeScreen(viewModel: PracticeViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    when (val s = state) {
+    val s = state
+    if (s is PracticeUiState.Fighting) {
+        // The fight ignores system insets: it is fullscreen and draws into the cutout.
+        Fight(s, viewModel.config, viewModel::onEvent)
+        return
+    }
+    Box(Modifier.fillMaxSize().safeDrawingPadding()) { Page(s, viewModel) }
+}
+
+@Composable
+private fun Page(
+    s: PracticeUiState,
+    viewModel: PracticeViewModel,
+) {
+    when (s) {
         PracticeUiState.Loading -> Text("Loading…", Modifier.padding(24.dp).testTag("practice_loading"))
         is PracticeUiState.Unavailable -> Unavailable(s, viewModel::onEvent)
         is PracticeUiState.Choose -> Choose(s, viewModel.localPlay, viewModel::onEvent)
