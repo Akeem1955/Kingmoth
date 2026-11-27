@@ -15,5 +15,6 @@
   "insufficientEnergyIndicatorTicks": 30,
   "jump": { "airTicks": 18, "height": 36 },
   "hitLevels": { "punch": "high", "kick": "low", "combo": "mid" },
-  "airHitMaxHeight": 12
+  "airHitMaxHeight": 12,
+  "roundBreakTicks": 60
 }

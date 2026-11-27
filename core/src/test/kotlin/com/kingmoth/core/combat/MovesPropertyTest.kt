@@ -88,6 +88,30 @@ class MovesPropertyTest :
             states.last().b.health shouldBe 100
         }
 
+        test("a KO stays on screen for the round break, then the next round starts with full health") {
+            checkAll(moveConfig, Arb.int(1..30)) { health ->
+                val near =
+                    engine.newMatch(fighter(200, 300, null), fighter(health, 0, null)).let { s ->
+                        (1..30).fold(s) { acc, _ -> engine.step(acc, mapOf(Side.A to listOf(Action.Move(Dir.RIGHT)))) }
+                    }
+                var s = near
+                var guard = 0
+                while (s.phase != MatchPhase.ROUND_BREAK && guard++ < 600) {
+                    s = engine.step(s, mapOf(Side.A to listOf(Action.Attack(AttackKind.PUNCH))))
+                }
+                s.phase shouldBe MatchPhase.ROUND_BREAK
+                s.b.health shouldBe 0
+                repeat(table.roundBreakTicks - 1) {
+                    s = engine.step(s, mapOf(Side.A to listOf(Action.Attack(AttackKind.PUNCH))))
+                    s.b.health shouldBe 0
+                }
+                s = engine.step(s, emptyMap())
+                s.phase shouldBe MatchPhase.ROUND
+                s.round shouldBe 2
+                s.b.health shouldBe health
+            }
+        }
+
         test("a heal special never raises health above the round-start health") {
             val healer = game.fighters.fighters.first { it.special.effect is SpecialEffect.Heal }
             checkAll(moveConfig, Arb.int(1..200)) { health ->

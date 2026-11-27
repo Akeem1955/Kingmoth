@@ -62,6 +62,7 @@ public data class CombatTable(
     val jump: JumpDef,
     val hitLevels: AttackHitLevels,
     val airHitMaxHeight: Int,
+    val roundBreakTicks: Int,
 ) {
     /** Every attack action, by name, for validation and lookups. */
     public val attacks: Map<String, ActionDef> get() = mapOf("punch" to punch, "kick" to kick, "combo" to combo)
@@ -90,6 +91,7 @@ public data class CombatTable(
         p.positive(jump.airTicks.toLong(), "jump.airTicks")
         p.positive(jump.height.toLong(), "jump.height")
         p.check(airHitMaxHeight in 0..jump.height, "airHitMaxHeight") { "must be between 0 and jump.height" }
+        p.nonNegative(roundBreakTicks.toLong(), "roundBreakTicks")
         return p.all
     }
 }

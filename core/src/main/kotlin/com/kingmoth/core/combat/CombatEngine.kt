@@ -70,6 +70,9 @@ public data class FighterInit(
 public enum class MatchPhase {
     ROUND,
     SUDDEN_DEATH,
+
+    /** The pause after a round ends, so the KO or time-up is visible before the next round resets the Fighters. */
+    ROUND_BREAK,
     MATCH_END,
 }
 
@@ -99,6 +102,8 @@ public data class MatchState(
     val phase: MatchPhase,
     val events: List<CombatEvent>,
     val result: MatchResult?,
+    val breakTicksLeft: Int,
+    val afterBreak: MatchPhase?,
 ) {
     /** The Fighter on [side]. */
     public fun fighter(side: Side): FighterState = if (side == Side.A) a else b
@@ -148,6 +153,8 @@ public class CombatEngine(
             phase = MatchPhase.ROUND,
             events = emptyList(),
             result = null,
+            breakTicksLeft = 0,
+            afterBreak = null,
         )
     }
 
@@ -156,7 +163,7 @@ public class CombatEngine(
         state: MatchState,
         inputs: Map<Side, List<Action>>,
     ): MatchState {
-        if (state.phase == MatchPhase.MATCH_END) return state.copy(events = emptyList())
+        if (state.phase == MatchPhase.MATCH_END || state.phase == MatchPhase.ROUND_BREAK) return pausedTick(state)
         val events = mutableListOf<CombatEvent>()
         var s = state.copy(tick = state.tick + 1, events = emptyList())
         Side.entries.forEach { side ->
@@ -253,34 +260,12 @@ public class CombatEngine(
         val winner = roundWinner(state, timeUp)
         return when {
             winner != null -> awardRound(state, winner, events)
-            timeUp || doubleKo -> suddenDeath(state, events)
+            timeUp || doubleKo -> {
+                events += CombatEvent.RoundEnded(null)
+                startBreak(state, MatchPhase.SUDDEN_DEATH)
+            }
             else -> state
         }
-    }
-
-    /** The side that won the round this tick, or null for no winner yet or a tie. */
-    private fun roundWinner(
-        state: MatchState,
-        timeUp: Boolean,
-    ): Side? {
-        val koA = state.a.health == 0
-        val koB = state.b.health == 0
-        return when {
-            koA && koB -> null
-            koA -> Side.B
-            koB -> Side.A
-            !timeUp || state.a.health == state.b.health -> null
-            state.a.health > state.b.health -> Side.A
-            else -> Side.B
-        }
-    }
-
-    private fun suddenDeath(
-        state: MatchState,
-        events: MutableList<CombatEvent>,
-    ): MatchState {
-        events += CombatEvent.RoundEnded(null)
-        return resetRound(state, roundTicksLeft = null, phase = MatchPhase.SUDDEN_DEATH)
     }
 
     private fun awardRound(
@@ -292,13 +277,7 @@ public class CombatEngine(
         val winsA = state.roundWinsA + if (winner == Side.A) 1 else 0
         val winsB = state.roundWinsB + if (winner == Side.B) 1 else 0
         val counted = state.copy(roundWinsA = winsA, roundWinsB = winsB)
-        if (winsA < state.roundsToWin && winsB < state.roundsToWin) {
-            return resetRound(
-                counted.copy(round = state.round + 1),
-                roundTicksLeft = roundTicks,
-                phase = MatchPhase.ROUND,
-            )
-        }
+        if (winsA < state.roundsToWin && winsB < state.roundsToWin) return startBreak(counted, MatchPhase.ROUND)
         val result =
             MatchResult(
                 winner = winner,
@@ -313,10 +292,31 @@ public class CombatEngine(
         return counted.copy(phase = MatchPhase.MATCH_END, result = result)
     }
 
+    /** Holds the end of a round on screen for [CombatTable.roundBreakTicks], then starts [next]. */
+    private fun startBreak(
+        state: MatchState,
+        next: MatchPhase,
+    ): MatchState =
+        if (table.roundBreakTicks == 0) {
+            resetRound(state, next)
+        } else {
+            state.copy(phase = MatchPhase.ROUND_BREAK, breakTicksLeft = table.roundBreakTicks, afterBreak = next)
+        }
+
+    /**
+     * A tick in which nobody fights: a finished Match stays as it is, and a round break counts down, ignoring inputs,
+     * then starts the next round.
+     */
+    private fun pausedTick(state: MatchState): MatchState {
+        if (state.phase == MatchPhase.MATCH_END) return state.copy(events = emptyList())
+        val left = state.breakTicksLeft - 1
+        val s = state.copy(tick = state.tick + 1, events = emptyList(), breakTicksLeft = left)
+        return if (left > 0) s else resetRound(s, checkNotNull(state.afterBreak) { "a round break knows what follows" })
+    }
+
     /** Next round: positions and health reset, energy carries over because it never recharges. */
     private fun resetRound(
         state: MatchState,
-        roundTicksLeft: Int?,
         phase: MatchPhase,
     ): MatchState {
         val center = table.arenaWidth / 2
@@ -340,8 +340,11 @@ public class CombatEngine(
         return state.copy(
             a = reset(state.a, center - half, Dir.RIGHT, state.roundStartHealthA),
             b = reset(state.b, center + half, Dir.LEFT, state.roundStartHealthB),
-            roundTicksLeft = roundTicksLeft,
+            round = if (phase == MatchPhase.ROUND) state.round + 1 else state.round,
+            roundTicksLeft = if (phase == MatchPhase.ROUND) roundTicks else null,
             phase = phase,
+            breakTicksLeft = 0,
+            afterBreak = null,
         )
     }
 }
@@ -382,4 +385,21 @@ private fun movedX(
     val towardOther = (otherX - x) * dir.sign > 0
     val gapAfter = kotlin.math.abs(otherX - target)
     return if (towardOther && gapAfter < table.fighterWidth) x else target
+}
+
+/** The side that won the round this tick, or null for no winner yet or a tie. */
+private fun roundWinner(
+    state: MatchState,
+    timeUp: Boolean,
+): Side? {
+    val koA = state.a.health == 0
+    val koB = state.b.health == 0
+    return when {
+        koA && koB -> null
+        koA -> Side.B
+        koB -> Side.A
+        !timeUp || state.a.health == state.b.health -> null
+        state.a.health > state.b.health -> Side.A
+        else -> Side.B
+    }
 }

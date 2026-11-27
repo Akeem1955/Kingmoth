@@ -34,7 +34,10 @@ data class FighterView(
     val insufficientEnergy: Boolean,
 )
 
-/** Everything the Versus_Style screen draws for one tick. [winner] is set once the Match is over. */
+/**
+ * Everything the Versus_Style screen draws for one tick. [roundOver] is true during the pause after a round, with
+ * [roundWinner] the side that took it (null for a tie); [winner] is set once the Match is over.
+ */
 data class VersusFrame(
     val tick: Long,
     val round: Int,
@@ -45,6 +48,8 @@ data class VersusFrame(
     val leftRoundWins: Int,
     val rightRoundWins: Int,
     val winner: Side?,
+    val roundOver: Boolean,
+    val roundWinner: Side?,
 ) {
     companion object {
         /** The frame for a local Match, with side A on the left. */
@@ -63,6 +68,13 @@ data class VersusFrame(
                 leftRoundWins = state.roundWinsA,
                 rightRoundWins = state.roundWinsB,
                 winner = state.result?.winner?.takeIf { state.phase == MatchPhase.MATCH_END },
+                roundOver = state.phase == MatchPhase.ROUND_BREAK,
+                roundWinner =
+                    when {
+                        state.phase != MatchPhase.ROUND_BREAK || state.a.health == state.b.health -> null
+                        state.a.health > state.b.health -> Side.A
+                        else -> Side.B
+                    },
             )
 
         private fun view(

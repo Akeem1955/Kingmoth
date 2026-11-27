@@ -161,6 +161,8 @@ class CombatPropertyTest :
                     healthB > healthA -> ended.winner shouldBe Side.B
                     else -> {
                         ended.winner shouldBe null
+                        state.phase shouldBe MatchPhase.ROUND_BREAK
+                        repeat(table.roundBreakTicks) { state = engine.step(state, emptyMap()) }
                         state.phase shouldBe MatchPhase.SUDDEN_DEATH
                         state.roundTicksLeft shouldBe null
                     }

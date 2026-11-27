@@ -47,7 +47,8 @@ class VersusScene(
     fun draw(frame: VersusFrame) {
         canvas.drawBitmap(art.arena, 0f, 0f, pixels)
         listOf(Side.A to frame.left, Side.B to frame.right).forEach { (side, view) ->
-            fighter(view, poses.getValue(side).next(view, frame.winner == side, frame.tick) { framesOf(view, it) })
+            val won = frame.winner == side || frame.roundWinner == side
+            fighter(view, poses.getValue(side).next(view, won, frame.tick) { framesOf(view, it) })
             effect(view)
         }
         drawHud(frame)
@@ -124,6 +125,20 @@ class VersusScene(
         val totalRounds = frame.roundsToWin * 2 - 1
         canvas.drawText("${frame.round}/$totalRounds", center, baseline(hud.roundCounter), text)
         canvas.drawText(frame.secondsLeft?.toString() ?: "SD", center, baseline(hud.timer), text)
+        banner(frame)
+    }
+
+    /** "K.O." or "TIME" across the middle of the Arena while a round break is on. */
+    private fun banner(frame: VersusFrame) {
+        if (!frame.roundOver && frame.winner == null) return
+        val ko = frame.left.health == 0 || frame.right.health == 0
+        text.textAlign = Paint.Align.CENTER
+        text.textSize = BANNER_SIZE
+        text.color = HUD_DARK
+        canvas.drawText(if (ko) "K.O." else "TIME", WIDTH / 2f + 1, BANNER_Y + 1, text)
+        text.color = HUD_YELLOW
+        canvas.drawText(if (ko) "K.O." else "TIME", WIDTH / 2f, BANNER_Y, text)
+        text.textSize = TEXT_SIZE
     }
 
     private fun portrait(
@@ -181,6 +196,8 @@ class VersusScene(
         private const val CELL = 96
         private const val EFFECT_OFFSET = 36
         private const val TEXT_SIZE = 8f
+        private const val BANNER_SIZE = 24f
+        private const val BANNER_Y = 84f
 
         // The HUD's four colors; with an Arena and two Fighters at 20 each, a screen stays within 64.
         private const val HUD_DARK = 0xFF1A1020.toInt()
