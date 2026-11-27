@@ -130,15 +130,26 @@ public enum class InputAction {
 
     @SerialName("blockEnd")
     BLOCK_END,
+
+    @SerialName("jump")
+    JUMP,
+
+    @SerialName("crouchStart")
+    CROUCH_START,
+
+    @SerialName("crouchEnd")
+    CROUCH_END,
 }
 
 /** Messages a client sends over the Match WebSocket. None of them can carry stats or energy. */
 @Serializable
 public sealed interface ClientMsg {
-    /** Join the ranked queue. */
+    /** Join the ranked queue as the roster Fighter [fighterId]. The Fighter changes only the special move. */
     @Serializable
     @SerialName("queue")
-    public data object Queue : ClientMsg
+    public data class Queue(
+        val fighterId: String,
+    ) : ClientMsg
 
     /** Leave the ranked queue. */
     @Serializable
@@ -173,6 +184,10 @@ public data class FighterSnapshot(
     val attacking: String?,
     val blocking: Boolean,
     val insufficientEnergy: Boolean,
+    val fighterId: String,
+    val attackTicks: Int?,
+    val height: Int,
+    val crouching: Boolean,
 )
 
 /** The authoritative Match state the client renders. */

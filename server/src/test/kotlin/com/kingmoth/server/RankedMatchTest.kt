@@ -59,7 +59,7 @@ class RankedMatchTest :
                 val client = jsonClient()
                 val me = client.newPlayer()
                 val ws = client.webSocketSession("/match") { bearerAuth(me.accessToken) }
-                ws.sendSerialized<ClientMsg>(ClientMsg.Queue)
+                ws.sendSerialized<ClientMsg>(ClientMsg.Queue("atlas_vane"))
                 withTimeout(5_000) { ws.next<ServerMsg.Error>() }.code shouldBe "no_health"
                 ws.close()
             }
@@ -74,9 +74,9 @@ class RankedMatchTest :
                 client.train(b)
                 val wsA = client.webSocketSession("/match") { bearerAuth(a.accessToken) }
                 val wsB = client.webSocketSession("/match") { bearerAuth(b.accessToken) }
-                wsA.sendSerialized<ClientMsg>(ClientMsg.Queue)
+                wsA.sendSerialized<ClientMsg>(ClientMsg.Queue("atlas_vane"))
                 withTimeout(5_000) { wsA.next<ServerMsg.Queued>() }
-                wsB.sendSerialized<ClientMsg>(ClientMsg.Queue)
+                wsB.sendSerialized<ClientMsg>(ClientMsg.Queue("atlas_vane"))
                 withTimeout(5_000) { wsA.next<ServerMsg.Matched>() }
                 withTimeout(5_000) { wsB.next<ServerMsg.Matched>() }
 

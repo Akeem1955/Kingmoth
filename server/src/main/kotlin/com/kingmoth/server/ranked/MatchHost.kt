@@ -10,6 +10,7 @@ import com.kingmoth.core.combat.MatchPhase
 import com.kingmoth.core.combat.MatchState
 import com.kingmoth.core.combat.Side
 import com.kingmoth.core.config.CombatTable
+import com.kingmoth.core.config.FightersConfig
 import com.kingmoth.protocol.FighterSnapshot
 import com.kingmoth.protocol.InputAction
 import com.kingmoth.protocol.MatchSnapshot
@@ -51,6 +52,7 @@ data class HostedResult(
 /** The fixed rules a Match runs with. */
 data class MatchRules(
     val table: CombatTable,
+    val fighters: FightersConfig,
     val reconnectSeconds: Long,
     val clock: Clock,
 )
@@ -66,7 +68,7 @@ class MatchHost(
     private val onEnd: suspend (HostedResult) -> Pair<Int, Int>,
 ) {
     private val players: Map<Side, UUID> = seats.mapValues { it.value.accountId }
-    private val engine = CombatEngine(rules.table)
+    private val engine = CombatEngine(rules.table, rules.fighters)
     private val mutex = Mutex()
     private var state: MatchState = engine.newMatch(seats.getValue(Side.A).start, seats.getValue(Side.B).start)
     private val pending = mutableMapOf<Side, MutableList<Action>>(Side.A to mutableListOf(), Side.B to mutableListOf())
@@ -203,8 +205,8 @@ class MatchHost(
         val log = LoggerFactory.getLogger(MatchHost::class.java)
         const val MS_PER_SECOND = 1000L
 
-        /** A move plus an attack is the most a player can do in one tick. */
-        const val MAX_INPUTS_PER_TICK = 2
+        /** A move, a jump or crouch, and an attack is the most a player can do in one tick. */
+        const val MAX_INPUTS_PER_TICK = 3
     }
 }
 
@@ -218,13 +220,16 @@ private fun view(
         round = s.round,
         roundsToWin = s.roundsToWin,
         secondsLeft = s.roundTicksLeft?.let { (it + table.ticksPerSecond - 1) / table.ticksPerSecond },
-        you = snapshot(s.fighter(side)),
-        opponent = snapshot(s.fighter(side.opponent)),
+        you = snapshot(s.fighter(side), table),
+        opponent = snapshot(s.fighter(side.opponent), table),
         yourRoundWins = if (side == Side.A) s.roundWinsA else s.roundWinsB,
         opponentRoundWins = if (side == Side.A) s.roundWinsB else s.roundWinsA,
     )
 
-private fun snapshot(f: FighterState): FighterSnapshot =
+private fun snapshot(
+    f: FighterState,
+    table: CombatTable,
+): FighterSnapshot =
     FighterSnapshot(
         x = f.x,
         facingRight = f.facing == Dir.RIGHT,
@@ -239,6 +244,10 @@ private fun snapshot(f: FighterState): FighterSnapshot =
                 ?.lowercase(),
         blocking = f.blocking,
         insufficientEnergy = f.indicatorTicks > 0,
+        fighterId = checkNotNull(f.fighterId) { "an online Fighter always has a roster id" },
+        attackTicks = f.action?.elapsed,
+        height = f.height(table),
+        crouching = f.crouching,
     )
 
 private fun toAction(action: InputAction): Action =
@@ -250,4 +259,7 @@ private fun toAction(action: InputAction): Action =
         InputAction.COMBO -> Action.Attack(AttackKind.COMBO)
         InputAction.BLOCK_START -> Action.BlockStart
         InputAction.BLOCK_END -> Action.BlockEnd
+        InputAction.JUMP -> Action.Jump
+        InputAction.CROUCH_START -> Action.CrouchStart
+        InputAction.CROUCH_END -> Action.CrouchEnd
     }

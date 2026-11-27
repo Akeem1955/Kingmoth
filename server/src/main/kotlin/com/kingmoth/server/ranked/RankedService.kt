@@ -35,11 +35,14 @@ class RankedService(
     /** Puts a player in the queue and pairs them if an opponent is waiting. */
     suspend fun enqueue(
         accountId: UUID,
+        fighterId: String,
         channel: PlayerChannel,
     ) {
         val pool = stats.derive(accountId, StatsScope.LIFETIME)
         val rating = ratings.ratingOf(accountId)
         when {
+            fighterId !in config.fighters.byId ->
+                channel.send(ServerMsg.Error("unknown_fighter", "That Fighter is not in the roster."))
             pool == null || rating == null ->
                 channel.send(
                     ServerMsg.Error("stats_unavailable", "Your stats could not be calculated."),
@@ -51,7 +54,7 @@ class RankedService(
             else ->
                 pairOrWait(
                     QueuedPlayer(accountId.toString(), rating.second, clock.millis()),
-                    Seat(accountId, FighterInit.fresh(pool.stats, pool.energy), channel),
+                    Seat(accountId, FighterInit.fresh(pool.stats, pool.energy, fighterId), channel),
                 )
         }
     }
@@ -87,7 +90,7 @@ class RankedService(
         b: Seat,
     ) {
         val matchId = UUID.randomUUID().toString()
-        val rules = MatchRules(config.combat, config.timeouts.matchReconnectSeconds, clock)
+        val rules = MatchRules(config.combat, config.fighters, config.timeouts.matchReconnectSeconds, clock)
         val host =
             MatchHost(matchId, mapOf(Side.A to a, Side.B to b), rules) { result ->
                 mutex.withLock {
