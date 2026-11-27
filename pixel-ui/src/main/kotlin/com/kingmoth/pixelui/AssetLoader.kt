@@ -60,6 +60,15 @@ class AssetLoader(
             AssetLoadResult.Failed(e.asset, e.reason)
         }
 
+    /** The ids of every Arena shipped in the APK, sorted. */
+    fun arenaIds(): List<String> =
+        assets
+            .list("arenas")
+            .orEmpty()
+            .filter { it.startsWith("arena_") && it.endsWith(".png") }
+            .map { it.removePrefix("arena_").removeSuffix(".png") }
+            .sorted()
+
     /** The portrait of every Fighter in [fighterIds], for selection screens. */
     fun loadPortraits(fighterIds: List<String>): Result<Map<String, Bitmap>> =
         runCatching {

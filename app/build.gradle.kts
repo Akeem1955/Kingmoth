@@ -38,6 +38,7 @@ dependencies {
     implementation(project(":feature-account"))
     implementation(project(":feature-fitness"))
     implementation(project(":feature-workout"))
+    implementation(project(":feature-modes"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.activity.compose)
