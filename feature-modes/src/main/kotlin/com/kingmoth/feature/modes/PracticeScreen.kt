@@ -51,7 +51,7 @@ fun PracticeScreen(viewModel: PracticeViewModel = hiltViewModel()) {
     when (val s = state) {
         PracticeUiState.Loading -> Text("Loading…", Modifier.padding(24.dp).testTag("practice_loading"))
         is PracticeUiState.Unavailable -> Unavailable(s, viewModel::onEvent)
-        is PracticeUiState.Choose -> Choose(s, viewModel::onEvent)
+        is PracticeUiState.Choose -> Choose(s, viewModel.localPlay, viewModel::onEvent)
         is PracticeUiState.Fighting -> Fight(s, viewModel.config, viewModel::onEvent)
         is PracticeUiState.Finished -> Finished(s, viewModel::onEvent)
     }
@@ -71,6 +71,7 @@ private fun Unavailable(
 @Composable
 private fun Choose(
     s: PracticeUiState.Choose,
+    local: Boolean,
     onEvent: (PracticeEvent) -> Unit,
 ) {
     Column(
@@ -81,6 +82,7 @@ private fun Choose(
         val st = s.stats
         Text("Your Fighter: health ${st.health}, armor ${st.armor}, attack ${st.attack}, energy ${s.energy}")
         Text("The computer fights with the same stats. Nothing is recorded.")
+        if (local) Text("Local mode: your Fighter is built from the workouts saved on this phone.")
         Text("You play", style = MaterialTheme.typography.titleMedium)
         Roster(s.roster, s.player, "you") { onEvent(PracticeEvent.PickPlayer(it)) }
         Text("Computer plays", style = MaterialTheme.typography.titleMedium)

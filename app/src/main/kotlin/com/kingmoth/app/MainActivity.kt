@@ -63,6 +63,12 @@ sealed interface AppState {
 
     /** A player is signed in. */
     data object SignedIn : AppState
+
+    /**
+     * No server is configured: local mode. Workouts stay on this phone and build the Fighter for practice against
+     * the computer; online modes and sync are unavailable.
+     */
+    data object Local : AppState
 }
 
 /** Decides between the startup error, sign-in and the main app. */
@@ -75,10 +81,8 @@ class AppViewModel
         auth: AuthRepository,
     ) : ViewModel() {
         private val problems: List<String> =
-            buildList {
-                if (config is ConfigLoadResult.Failed) addAll(config.errors.map { it.describe() })
-                if (baseUrl.isBlank()) add("The server address is not set. Build with KINGMOTH_API_URL.")
-            }
+            (config as? ConfigLoadResult.Failed)?.errors.orEmpty().map { it.describe() }
+        private val local = baseUrl.isBlank()
 
         /** The current state. */
         val state: StateFlow<AppState> =
@@ -86,13 +90,18 @@ class AppViewModel
                 .map { signedIn ->
                     when {
                         problems.isNotEmpty() -> AppState.Misconfigured(problems)
+                        local -> AppState.Local
                         signedIn -> AppState.SignedIn
                         else -> AppState.SignedOut
                     }
                 }.stateIn(viewModelScope, SharingStarted.Eagerly, initialState())
 
         private fun initialState(): AppState =
-            if (problems.isEmpty()) AppState.Starting else AppState.Misconfigured(problems)
+            when {
+                problems.isNotEmpty() -> AppState.Misconfigured(problems)
+                local -> AppState.Local
+                else -> AppState.Starting
+            }
     }
 
 /** The single activity. */
@@ -115,7 +124,7 @@ private fun KingMothApp(viewModel: AppViewModel = hiltViewModel()) {
             }
         AppState.Starting -> Text("Starting…", Modifier.padding(24.dp))
         AppState.SignedOut -> AccountScreen()
-        AppState.SignedIn -> MainNavigation()
+        AppState.SignedIn, AppState.Local -> MainNavigation()
     }
 }
 

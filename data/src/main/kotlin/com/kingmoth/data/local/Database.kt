@@ -58,6 +58,9 @@ interface RecordDao {
         toKey: String,
     ): Flow<List<LocalRecord>>
 
+    @Query("SELECT payload FROM records WHERE kind = :kind")
+    suspend fun payloads(kind: RecordKind): List<String>
+
     @Query("SELECT * FROM records WHERE syncState = 'PENDING' ORDER BY timestampMs LIMIT :limit")
     suspend fun pending(limit: Int): List<LocalRecord>
 

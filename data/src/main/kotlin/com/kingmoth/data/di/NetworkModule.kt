@@ -4,6 +4,7 @@ import androidx.work.WorkManager
 import com.kingmoth.core.config.GameConfig
 import com.kingmoth.data.ActivityRepository
 import com.kingmoth.data.AuthRepository
+import com.kingmoth.data.LocalRepsRepository
 import com.kingmoth.data.NutritionRepository
 import com.kingmoth.data.OpenFoodFactsClient
 import com.kingmoth.data.StatsRepository
@@ -74,6 +75,10 @@ object RepositoryModule {
         workManager: WorkManager,
         zone: ZoneSource,
     ): ActivityRepository = ActivityRepository(dao, workManager, zone)
+
+    @Provides
+    @Singleton
+    fun localRepsRepository(dao: RecordDao): LocalRepsRepository = LocalRepsRepository(dao)
 
     @Provides
     @Singleton

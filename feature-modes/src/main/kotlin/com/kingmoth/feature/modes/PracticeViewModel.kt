@@ -5,8 +5,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kingmoth.core.combat.Side
 import com.kingmoth.core.config.GameConfig
+import com.kingmoth.core.stats.ConversionResult
 import com.kingmoth.core.stats.FighterStats
+import com.kingmoth.core.stats.PoolInput
 import com.kingmoth.core.stats.StatConverter
+import com.kingmoth.data.LocalRepsRepository
 import com.kingmoth.data.StatsRepository
 import com.kingmoth.data.remote.ApiResult
 import com.kingmoth.pixelui.AssetLoadResult
@@ -116,10 +119,15 @@ class PracticeViewModel
     constructor(
         val config: GameConfig,
         private val stats: StatsRepository,
+        private val localReps: LocalRepsRepository,
+        @Named("apiBaseUrl") baseUrl: String,
         private val assets: AssetLoader,
         @Named("art") private val io: CoroutineDispatcher,
     ) : ViewModel() {
         private val mutable = MutableStateFlow<PracticeUiState>(PracticeUiState.Loading)
+
+        /** No server is configured, so the Fighter is built from this device's own workouts. */
+        val localPlay: Boolean = baseUrl.isBlank()
 
         /** The current state. */
         val state: StateFlow<PracticeUiState> = mutable.asStateFlow()
@@ -160,19 +168,31 @@ class PracticeViewModel
 
         private fun load() {
             mutable.value = PracticeUiState.Loading
-            viewModelScope.launch {
-                mutable.value =
-                    when (val pool = stats.lifetime()) {
-                        is ApiResult.Ok -> {
-                            val p = pool.value
-                            choose(FighterStats(p.health, p.armor, p.attack, p.stamina), p.energy)
-                        }
-                        is ApiResult.Refused -> PracticeUiState.Unavailable(pool.error.message, retry = true)
-                        ApiResult.SignedOut -> PracticeUiState.Unavailable("Sign in again to practice.", retry = false)
-                        is ApiResult.Offline -> PracticeUiState.Unavailable("The server is unreachable.", retry = true)
-                    }
-            }
+            viewModelScope.launch { mutable.value = if (localPlay) localPool() else serverPool() }
         }
+
+        /** Local play: the Fighter comes from the Camera_Verified Reps saved on this device, as in Modes 1 and 3. */
+        private suspend fun localPool(): PracticeUiState =
+            when (val derived = StatConverter.derive(PoolInput.Duel(localReps.counts()), config.conversion)) {
+                is ConversionResult.Ok -> choose(derived.derived.stats, derived.derived.energy)
+                is ConversionResult.Rejected ->
+                    PracticeUiState.Unavailable(
+                        derived.problems.joinToString { "${it.field}: ${it.reason}" },
+                        retry = false,
+                    )
+            }
+
+        /** With a server: the lifetime pool the server derived from the Workout_Ledger. */
+        private suspend fun serverPool(): PracticeUiState =
+            when (val pool = stats.lifetime()) {
+                is ApiResult.Ok -> {
+                    val p = pool.value
+                    choose(FighterStats(p.health, p.armor, p.attack, p.stamina), p.energy)
+                }
+                is ApiResult.Refused -> PracticeUiState.Unavailable(pool.error.message, retry = true)
+                ApiResult.SignedOut -> PracticeUiState.Unavailable("Sign in again to practice.", retry = false)
+                is ApiResult.Offline -> PracticeUiState.Unavailable("The server is unreachable.", retry = true)
+            }
 
         private suspend fun choose(
             fighterStats: FighterStats,
