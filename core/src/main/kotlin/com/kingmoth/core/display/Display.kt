@@ -37,13 +37,17 @@ public data class VersusHud(
     val portraitB: PixelRect,
     val healthBarA: PixelRect,
     val healthBarB: PixelRect,
+    val energyA: PixelRect,
+    val energyB: PixelRect,
     val roundCounter: PixelRect,
     val timer: PixelRect,
 )
 
 /** Versus_Style HUD geometry and bar fill. */
 public object HudLayout {
-    private const val PORTRAIT = 24
+    // Half the 64 px portrait art, so portraits scale by a whole number.
+    private const val PORTRAIT = 32
+    private const val ENERGY_HEIGHT = 8
     private const val BAR_HEIGHT = 6
     private const val CENTER_WIDTH = 24
     private const val MARGIN = 2
@@ -64,6 +68,20 @@ public object HudLayout {
             portraitB = PixelRect(width - MARGIN - PORTRAIT, MARGIN, PORTRAIT, PORTRAIT),
             healthBarA = PixelRect(MARGIN + PORTRAIT + MARGIN, barTop, barWidth - MARGIN, BAR_HEIGHT),
             healthBarB = PixelRect(centerLeft + CENTER_WIDTH + MARGIN, barTop, barWidth - MARGIN, BAR_HEIGHT),
+            energyA =
+                PixelRect(
+                    MARGIN + PORTRAIT + MARGIN,
+                    barTop + BAR_HEIGHT + MARGIN,
+                    barWidth - MARGIN,
+                    ENERGY_HEIGHT,
+                ),
+            energyB =
+                PixelRect(
+                    centerLeft + CENTER_WIDTH + MARGIN,
+                    barTop + BAR_HEIGHT + MARGIN,
+                    barWidth - MARGIN,
+                    ENERGY_HEIGHT,
+                ),
             roundCounter = PixelRect(centerLeft, MARGIN, CENTER_WIDTH, BAR_HEIGHT * 2),
             timer = PixelRect(centerLeft, MARGIN + BAR_HEIGHT * 2, CENTER_WIDTH, BAR_HEIGHT * 2),
         )
