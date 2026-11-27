@@ -165,7 +165,9 @@ public class StageEngine(
         val events = mutableListOf<StageEvent>()
         val combat = mutableListOf<CombatEvent>()
         var s = state.copy(tick = state.tick + 1, events = emptyList())
-        s = s.copy(player = rules.applyInputs(s.player, inputs, Side.A, combat))
+        // Stages have no jump or crouch: enemy attacks ignore height, so these inputs are Match-only.
+        val stageInputs = inputs.filterNot { it == Action.Jump || it == Action.CrouchStart || it == Action.CrouchEnd }
+        s = s.copy(player = rules.applyInputs(s.player, stageInputs, Side.A, combat))
         s = movePlayer(s, inputs)
         s = spawnWave(s, events)
         s = ai.act(s, enemyDefs, s.cameraX..(s.cameraX + campaign.viewWidth), events)

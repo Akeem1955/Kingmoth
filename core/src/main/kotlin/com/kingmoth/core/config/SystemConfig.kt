@@ -23,6 +23,12 @@ public enum class ControlAction {
 
     @SerialName("block")
     BLOCK,
+
+    @SerialName("jump")
+    JUMP,
+
+    @SerialName("crouch")
+    CROUCH,
 }
 
 /** Control mappings (`controls.json`). Keys are keypad labels ("2", "4") and Android key names ("DPAD_LEFT"). */
@@ -36,8 +42,14 @@ public data class ControlsConfig(
     public fun problems(): List<FieldProblem> {
         val p = Problems()
         ControlAction.entries.forEach { action ->
-            p.check(action in keypad.values, "keypad") { "has no key for ${action.name.lowercase()}" }
             p.check(action in keyboard.values, "keyboard") { "has no key for ${action.name.lowercase()}" }
+        }
+        // The keypad drives Campaign Stages, which have no jump or crouch.
+        ControlAction.entries.filterNot { it == ControlAction.JUMP || it == ControlAction.CROUCH }.forEach { action ->
+            p.check(action in keypad.values, "keypad") { "has no key for ${action.name.lowercase()}" }
+        }
+        p.check(ControlAction.JUMP !in keypad.values && ControlAction.CROUCH !in keypad.values, "keypad") {
+            "must not map jump or crouch, which Stages do not have"
         }
         p.check(keypad.keys.all { it in KEYPAD_LABELS }, "keypad") { "keys must be phone keypad labels" }
         return p.all

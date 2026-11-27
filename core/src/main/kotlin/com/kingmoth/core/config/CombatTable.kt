@@ -1,5 +1,6 @@
 package com.kingmoth.core.config
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /** Frame data and cost of one combat action, in 30 Hz ticks. */
@@ -11,6 +12,34 @@ public data class ActionDef(
     val startupTicks: Int,
     val activeTicks: Int,
     val recoveryTicks: Int,
+)
+
+/** Where an attack lands. A crouching target ducks [HIGH] attacks, and a jumping target clears [LOW] ones. */
+@Serializable
+public enum class HitLevel {
+    @SerialName("high")
+    HIGH,
+
+    @SerialName("mid")
+    MID,
+
+    @SerialName("low")
+    LOW,
+}
+
+/** The hit level of each basic attack. */
+@Serializable
+public data class AttackHitLevels(
+    val punch: HitLevel,
+    val kick: HitLevel,
+    val combo: HitLevel,
+)
+
+/** The jump arc: how long a Fighter stays in the air and how high it rises, in ticks and Arena pixels. */
+@Serializable
+public data class JumpDef(
+    val airTicks: Int,
+    val height: Int,
 )
 
 /** The combat table (`combat.json`) shared by Matches and Stages. */
@@ -30,6 +59,9 @@ public data class CombatTable(
     val roundsToWin: Int,
     val startGap: Int,
     val insufficientEnergyIndicatorTicks: Int,
+    val jump: JumpDef,
+    val hitLevels: AttackHitLevels,
+    val airHitMaxHeight: Int,
 ) {
     /** Every attack action, by name, for validation and lookups. */
     public val attacks: Map<String, ActionDef> get() = mapOf("punch" to punch, "kick" to kick, "combo" to combo)
@@ -55,6 +87,9 @@ public data class CombatTable(
             p.nonNegative(action.recoveryTicks.toLong(), "$name.recoveryTicks")
         }
         attacks.forEach { (name, action) -> p.positive(action.damage.toLong(), "$name.damage") }
+        p.positive(jump.airTicks.toLong(), "jump.airTicks")
+        p.positive(jump.height.toLong(), "jump.height")
+        p.check(airHitMaxHeight in 0..jump.height, "airHitMaxHeight") { "must be between 0 and jump.height" }
         return p.all
     }
 }

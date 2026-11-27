@@ -28,6 +28,8 @@ public class InputMapping(
             ControlAction.KICK -> Action.Attack(AttackKind.KICK).takeIf { press == Press.DOWN }
             ControlAction.COMBO -> Action.Attack(AttackKind.COMBO).takeIf { press == Press.DOWN }
             ControlAction.BLOCK -> if (press == Press.DOWN) Action.BlockStart else Action.BlockEnd
+            ControlAction.JUMP -> Action.Jump.takeIf { press == Press.DOWN }
+            ControlAction.CROUCH -> if (press == Press.DOWN) Action.CrouchStart else Action.CrouchEnd
         }
 
     /** The action for a Campaign_Style keypad label such as "4", or null for an unmapped key. */

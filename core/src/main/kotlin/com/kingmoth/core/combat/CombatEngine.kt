@@ -1,9 +1,16 @@
 package com.kingmoth.core.combat
 
+import com.kingmoth.core.config.ActionDef
 import com.kingmoth.core.config.CombatTable
+import com.kingmoth.core.config.FightersConfig
+import com.kingmoth.core.config.JumpDef
 import com.kingmoth.core.stats.FighterStats
 
-/** A Fighter's state in a Match. [x] is the Fighter's center along the Arena floor. */
+/**
+ * A Fighter's state in a Match. [x] is the Fighter's center along the Arena floor. [fighterId] names the roster
+ * Fighter, whose special replaces the combo; it is null in Stages. [airTick] counts ticks since a jump started and
+ * is null on the floor.
+ */
 public data class FighterState(
     val x: Int,
     val facing: Dir,
@@ -16,20 +23,46 @@ public data class FighterState(
     val action: ActionPhase?,
     val blocking: Boolean,
     val indicatorTicks: Int,
-)
+    val fighterId: String? = null,
+    val airTick: Int? = null,
+    val crouching: Boolean = false,
+) {
+    /** How high above the floor the Fighter is, in Arena pixels, on the jump arc from [table]. */
+    public fun height(table: CombatTable): Int = airTick?.let { JumpArc.height(it, table.jump) } ?: 0
+}
 
-/** What a Fighter brings into a Match: derived stats, the Energy_Pool, and the health to start with. */
+/** The jump arc: a parabola that leaves and returns to the floor. */
+public object JumpArc {
+    /** The height after [tick] ticks in the air. */
+    public fun height(
+        tick: Int,
+        jump: JumpDef,
+    ): Int {
+        val t = tick.coerceIn(0, jump.airTicks).toLong()
+        val total = jump.airTicks.toLong()
+        return (ARC_FACTOR * jump.height * t * (total - t) / (total * total)).toInt()
+    }
+
+    private const val ARC_FACTOR = 4L
+}
+
+/**
+ * What a Fighter brings into a Match: derived stats, the Energy_Pool, the health to start with, and the roster
+ * Fighter it plays as.
+ */
 public data class FighterInit(
     val stats: FighterStats,
     val energy: Int,
     val health: Int,
+    val fighterId: String?,
 ) {
     public companion object {
         /** A Fighter at full derived health. */
         public fun fresh(
             stats: FighterStats,
             energy: Int,
-        ): FighterInit = FighterInit(stats, energy, stats.health)
+            fighterId: String?,
+        ): FighterInit = FighterInit(stats, energy, stats.health, fighterId)
     }
 }
 
@@ -79,9 +112,18 @@ public data class MatchState(
 /** A pure, deterministic 1v1 Match simulation at the combat table's tick rate. */
 public class CombatEngine(
     private val table: CombatTable,
+    private val fighters: FightersConfig,
 ) {
     private val roundTicks = table.roundSeconds * table.ticksPerSecond
-    private val rules = FighterRules(table)
+    private val moves = MoveTable(table, fighters.byId)
+    private val rules = FighterRules(table, moves)
+    private val specials = SpecialMoves(moves)
+
+    /** The frame data of [kind] for [fighter], with a roster Fighter's special in place of the combo. */
+    public fun attackDef(
+        fighter: FighterState,
+        kind: AttackKind,
+    ): ActionDef = moves.def(fighter, kind)
 
     /** A new Match. Both Fighters start [CombatTable.startGap] apart around the Arena center, facing each other. */
     public fun newMatch(
@@ -89,6 +131,9 @@ public class CombatEngine(
         b: FighterInit,
     ): MatchState {
         require(a.health > 0 && b.health > 0) { "a Fighter with no health cannot enter a Match" }
+        listOf(a, b).forEach { init ->
+            init.fighterId?.let { require(it in fighters.byId) { "unknown Fighter $it" } }
+        }
         return MatchState(
             tick = 0,
             round = 1,
@@ -120,7 +165,9 @@ public class CombatEngine(
             s = s.withFighter(side, moved)
         }
         s = resolveMovement(s, inputs)
+        s = specials.heal(s, events)
         s = resolveAttacks(s, events)
+        Side.entries.forEach { side -> s = s.withFighter(side, rules.advanceJump(s.fighter(side))) }
         s = s.copy(roundTicksLeft = s.roundTicksLeft?.let { it - 1 })
         return endRoundIfDone(s, events).let { it.copy(events = it.events + events) }
     }
@@ -138,9 +185,20 @@ public class CombatEngine(
                     .lastOrNull()
                     ?.dir
             val fighter = s.fighter(side)
-            if (dir != null && fighter.action == null && !fighter.blocking) {
-                val other = s.fighter(side.opponent)
-                s = s.withFighter(side, fighter.copy(x = movedX(fighter.x, other.x, dir)))
+            val other = s.fighter(side.opponent)
+            val dash = specials.dashStep(fighter)
+            when {
+                dash != null -> {
+                    val toward = if (other.x >= fighter.x) Dir.RIGHT else Dir.LEFT
+                    s = s.withFighter(side, fighter.copy(x = movedX(table, fighter.x, other.x, toward, dash)))
+                }
+                dir != null && fighter.action == null && !fighter.blocking && !fighter.crouching ->
+                    s =
+                        s.withFighter(
+                            side,
+                            fighter.copy(x = movedX(table, fighter.x, other.x, dir, table.moveSpeedPerTick)),
+                        )
+                else -> Unit
             }
         }
         val facingA = if (s.a.x <= s.b.x) Dir.RIGHT else Dir.LEFT
@@ -160,18 +218,6 @@ public class CombatEngine(
         )
     }
 
-    /** One step in [dir], kept inside the Arena and never through the opponent. */
-    private fun movedX(
-        x: Int,
-        otherX: Int,
-        dir: Dir,
-    ): Int {
-        val target = (x + dir.sign * table.moveSpeedPerTick).coerceIn(0, table.arenaWidth)
-        val towardOther = (otherX - x) * dir.sign > 0
-        val gapAfter = kotlin.math.abs(otherX - target)
-        return if (towardOther && gapAfter < table.fighterWidth) x else target
-    }
-
     private fun resolveAttacks(
         state: MatchState,
         events: MutableList<CombatEvent>,
@@ -180,12 +226,18 @@ public class CombatEngine(
         Side.entries.forEach { side ->
             val attacker = s.fighter(side)
             val defender = s.fighter(side.opponent)
-            val hit = rules.hitThisTick(attacker, defender.x)
+            val hit = rules.hitThisTick(attacker, defender)
             if (hit != null) {
-                val damage = Damage.dealt(hit, defender.armor, defender.blocking, table.blockReductionPct)
-                events += CombatEvent.Hit(side, damage, defender.blocking)
-                s = s.withFighter(side.opponent, defender.copy(health = (defender.health - damage).coerceAtLeast(0)))
                 s = s.withFighter(side, attacker.copy(action = attacker.action?.copy(connected = true)))
+                if (specials.absorbs(defender)) {
+                    events += CombatEvent.Absorbed(side)
+                } else {
+                    val dealt = Damage.dealt(hit, defender.armor, defender.blocking, table.blockReductionPct)
+                    val damage = specials.afterArmor(defender, dealt)
+                    events += CombatEvent.Hit(side, damage, defender.blocking)
+                    val hurt = defender.copy(health = (defender.health - damage).coerceAtLeast(0))
+                    s = s.withFighter(side.opponent, hurt)
+                }
             }
         }
         Side.entries.forEach { side -> s = s.withFighter(side, rules.advanceAction(s.fighter(side))) }
@@ -275,7 +327,16 @@ public class CombatEngine(
             x: Int,
             facing: Dir,
             health: Int,
-        ) = f.copy(x = x, facing = facing, health = health, action = null, blocking = false, indicatorTicks = 0)
+        ) = f.copy(
+            x = x,
+            facing = facing,
+            health = health,
+            action = null,
+            blocking = false,
+            indicatorTicks = 0,
+            airTick = null,
+            crouching = false,
+        )
         return state.copy(
             a = reset(state.a, center - half, Dir.RIGHT, state.roundStartHealthA),
             b = reset(state.b, center + half, Dir.LEFT, state.roundStartHealthB),
@@ -305,5 +366,20 @@ private fun startFighter(
         action = null,
         blocking = false,
         indicatorTicks = 0,
+        fighterId = init.fighterId,
     )
+}
+
+/** A step of [distance] in [dir], kept inside the Arena and never through the opponent. */
+private fun movedX(
+    table: CombatTable,
+    x: Int,
+    otherX: Int,
+    dir: Dir,
+    distance: Int,
+): Int {
+    val target = (x + dir.sign * distance).coerceIn(0, table.arenaWidth)
+    val towardOther = (otherX - x) * dir.sign > 0
+    val gapAfter = kotlin.math.abs(otherX - target)
+    return if (towardOther && gapAfter < table.fighterWidth) x else target
 }

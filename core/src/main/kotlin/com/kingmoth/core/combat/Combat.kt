@@ -54,6 +54,15 @@ public sealed interface Action {
 
     /** Lower the block. */
     public data object BlockEnd : Action
+
+    /** Jump. Only a Fighter standing on the floor and not attacking or blocking can jump. */
+    public data object Jump : Action
+
+    /** Crouch, ducking high attacks. Held until [CrouchEnd]. */
+    public data object CrouchStart : Action
+
+    /** Stand up from a crouch. */
+    public data object CrouchEnd : Action
 }
 
 /** An attack in progress. [elapsed] counts ticks since the attack started. */
@@ -81,6 +90,17 @@ public sealed interface CombatEvent {
         val attacker: Side,
         val damage: Int,
         val blocked: Boolean,
+    ) : CombatEvent
+
+    /** An attack was absorbed by the target's counter special and dealt no damage. */
+    public data class Absorbed(
+        val attacker: Side,
+    ) : CombatEvent
+
+    /** A heal special restored [health] to [side]. */
+    public data class Healed(
+        val side: Side,
+        val health: Int,
     ) : CombatEvent
 
     /** A round ended. [winner] is null when sudden death starts. */

@@ -20,6 +20,8 @@ public data class GameConfig(
     val controls: ControlsConfig,
     val timeouts: TimeoutsConfig,
     val rating: RatingConfig,
+    val fighters: FightersConfig,
+    val opponent: OpponentConfig,
 )
 
 /** The result of loading all config files. */
@@ -56,6 +58,8 @@ public object ConfigLoader {
         public const val CONTROLS: String = "controls.json"
         public const val TIMEOUTS: String = "timeouts.json"
         public const val RATING: String = "rating.json"
+        public const val FIGHTERS: String = "fighters.json"
+        public const val OPPONENT: String = "opponent.json"
 
         /** Every config file name. */
         public val ALL: List<String> =
@@ -74,6 +78,8 @@ public object ConfigLoader {
                 CONTROLS,
                 TIMEOUTS,
                 RATING,
+                FIGHTERS,
+                OPPONENT,
             )
     }
 
@@ -101,6 +107,8 @@ public object ConfigLoader {
         val controls = reader.read(Files.CONTROLS, ControlsConfig.serializer()) { it.problems() }
         val timeouts = reader.read(Files.TIMEOUTS, TimeoutsConfig.serializer()) { it.problems() }
         val rating = reader.read(Files.RATING, RatingConfig.serializer()) { it.problems() }
+        val fighters = reader.read(Files.FIGHTERS, FightersConfig.serializer()) { it.problems() }
+        val opponent = reader.read(Files.OPPONENT, OpponentConfig.serializer()) { it.problems() }
         if (reader.errors.isNotEmpty()) return ConfigLoadResult.Failed(reader.errors.toList())
         // A file that failed to decode always records an error, so with no errors every value is present.
         return ConfigLoadResult.Loaded(
@@ -119,6 +127,8 @@ public object ConfigLoader {
                 controls = checkNotNull(controls),
                 timeouts = checkNotNull(timeouts),
                 rating = checkNotNull(rating),
+                fighters = checkNotNull(fighters),
+                opponent = checkNotNull(opponent),
             ),
         )
     }

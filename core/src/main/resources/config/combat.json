@@ -12,5 +12,8 @@
   "roundSeconds": 60,
   "roundsToWin": 2,
   "startGap": 80,
-  "insufficientEnergyIndicatorTicks": 30
+  "insufficientEnergyIndicatorTicks": 30,
+  "jump": { "airTicks": 18, "height": 36 },
+  "hitLevels": { "punch": "high", "kick": "low", "combo": "mid" },
+  "airHitMaxHeight": 12
 }

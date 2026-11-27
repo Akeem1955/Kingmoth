@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "reactionTicks": 4,
+  "decisionIntervalTicks": 3,
+  "defendChancePct": 55,
+  "attackChancePct": 45,
+  "specialChancePct": 20,
+  "kickChancePct": 40,
+  "jumpChancePct": 6,
+  "retreatChancePct": 15,
+  "preferredGap": 28
+}

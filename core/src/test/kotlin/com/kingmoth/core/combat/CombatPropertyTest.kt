@@ -16,9 +16,12 @@ import io.kotest.property.arbitrary.enum
 import io.kotest.property.arbitrary.int
 import io.kotest.property.arbitrary.list
 import io.kotest.property.arbitrary.map
+import io.kotest.property.arbitrary.of
 import io.kotest.property.checkAll
 
-private val table: CombatTable by lazy { (BundledConfig.load() as ConfigLoadResult.Loaded).config.combat }
+private val gameConfig by lazy { (BundledConfig.load() as ConfigLoadResult.Loaded).config }
+private val table: CombatTable by lazy { gameConfig.combat }
+private val fighters by lazy { gameConfig.fighters }
 private val config = PropTestConfig(iterations = 150)
 
 private val actionArb: Arb<Action> =
@@ -27,6 +30,9 @@ private val actionArb: Arb<Action> =
         Arb.enum<AttackKind>().map { Action.Attack(it) },
         Arb.constant(Action.BlockStart),
         Arb.constant(Action.BlockEnd),
+        Arb.constant(Action.Jump),
+        Arb.constant(Action.CrouchStart),
+        Arb.constant(Action.CrouchEnd),
     )
 
 private val tickInputs: Arb<Map<Side, List<Action>>> =
@@ -40,14 +46,15 @@ private val tickInputs: Arb<Map<Side, List<Action>>> =
 private val fighterArb: Arb<FighterInit> =
     arbitrary {
         val stats = FighterStats(Arb.int(1..200).bind(), Arb.int(0..20).bind(), Arb.int(0..50).bind(), 0)
-        FighterInit.fresh(stats, Arb.int(0..600).bind())
+        val fighterId = Arb.choice(Arb.constant(null), Arb.of(fighters.fighters.map { it.id })).bind()
+        FighterInit.fresh(stats, Arb.int(0..600).bind(), fighterId)
     }
 
 private fun simulate(
     start: MatchState,
     ticks: List<Map<Side, List<Action>>>,
 ): List<MatchState> {
-    val engine = CombatEngine(table)
+    val engine = CombatEngine(table, fighters)
     return ticks.runningFold(start) { state, input -> engine.step(state, input) }
 }
 
@@ -56,7 +63,7 @@ class CombatPropertyTest :
         // Feature: kingmoth, Property 17: Movement stays inside the Arena
         test("Property 17: positions stay inside the Arena, and a free move changes x by the move speed") {
             checkAll(config, fighterArb, fighterArb, Arb.list(Arb.enum<Dir>(), 1..300)) { a, b, moves ->
-                val engine = CombatEngine(table)
+                val engine = CombatEngine(table, fighters)
                 var state = engine.newMatch(a, b)
                 moves.forEach { dir ->
                     val before = state.a.x
@@ -91,9 +98,9 @@ class CombatPropertyTest :
         // Feature: kingmoth, Property 22: Energy accounting
         test("Property 22: attacks need their full cost, cost it once, and nothing is allowed at zero energy") {
             checkAll(config, Arb.int(0..30), Arb.enum<AttackKind>()) { energy, kind ->
-                val engine = CombatEngine(table)
+                val engine = CombatEngine(table, fighters)
                 val stats = FighterStats(100, 0, 0, 0)
-                val state = engine.newMatch(FighterInit.fresh(stats, energy), FighterInit.fresh(stats, 100))
+                val state = engine.newMatch(FighterInit.fresh(stats, energy, null), FighterInit.fresh(stats, 100, null))
                 val after = engine.step(state, mapOf(Side.A to listOf(Action.Attack(kind))))
                 val cost = kind.def(table).energyCost
                 if (energy >= cost && energy > 0) {
@@ -115,11 +122,11 @@ class CombatPropertyTest :
                     }
                 charges shouldBe true
             }
-            val engine = CombatEngine(table)
+            val engine = CombatEngine(table, fighters)
             val zero =
                 engine.newMatch(
-                    FighterInit.fresh(FighterStats(100, 0, 0, 0), 0),
-                    FighterInit.fresh(FighterStats(100, 0, 0, 0), 0),
+                    FighterInit.fresh(FighterStats(100, 0, 0, 0), 0, null),
+                    FighterInit.fresh(FighterStats(100, 0, 0, 0), 0, null),
                 )
             val moved = engine.step(zero, mapOf(Side.A to listOf(Action.Move(Dir.LEFT), Action.BlockStart)))
             moved.a.x shouldBe zero.a.x - table.moveSpeedPerTick
@@ -129,7 +136,7 @@ class CombatPropertyTest :
         // Feature: kingmoth, Property 23: Energy bounds and result
         test("Property 23: energy stays within 0..start, and the result reports the final energy") {
             checkAll(config, fighterArb, fighterArb, Arb.list(tickInputs, 1..400)) { a, b, ticks ->
-                val states = simulate(CombatEngine(table).newMatch(a, b), ticks)
+                val states = simulate(CombatEngine(table, fighters).newMatch(a, b), ticks)
                 states.forEach { s ->
                     (s.a.energy in 0..a.energy && s.b.energy in 0..b.energy) shouldBe true
                 }
@@ -143,8 +150,8 @@ class CombatPropertyTest :
         // Feature: kingmoth, Property 19: Round outcome
         test("Property 19: KO awards the round, time-up goes to the higher health, a tie starts sudden death") {
             checkAll(config, Arb.int(1..200), Arb.int(1..200)) { healthA, healthB ->
-                val engine = CombatEngine(table)
-                val stats = { h: Int -> FighterInit.fresh(FighterStats(h, 0, 0, 0), 0) }
+                val engine = CombatEngine(table, fighters)
+                val stats = { h: Int -> FighterInit.fresh(FighterStats(h, 0, 0, 0), 0, null) }
                 var state = engine.newMatch(stats(healthA), stats(healthB))
                 val roundTicks = table.roundSeconds * table.ticksPerSecond
                 repeat(roundTicks) { state = engine.step(state, emptyMap()) }
@@ -164,7 +171,7 @@ class CombatPropertyTest :
         // Feature: kingmoth, Property 20: Match ends at rounds-to-win
         test("Property 20: the Match ends exactly when a Fighter first reaches roundsToWin") {
             checkAll(config, fighterArb, fighterArb, Arb.list(tickInputs, 1..2000)) { a, b, ticks ->
-                val states = simulate(CombatEngine(table).newMatch(a, b), ticks)
+                val states = simulate(CombatEngine(table, fighters).newMatch(a, b), ticks)
                 val endIndex = states.indexOfFirst { it.phase == MatchPhase.MATCH_END }
                 if (endIndex >= 0) {
                     val end = states[endIndex]
@@ -186,7 +193,7 @@ class CombatPropertyTest :
                 fighterArb,
                 Arb.list(tickInputs, 1..300),
             ) { a, b, ticks ->
-                val engine = CombatEngine(table)
+                val engine = CombatEngine(table, fighters)
                 simulate(engine.newMatch(a, b), ticks) shouldBe simulate(engine.newMatch(a, b), ticks)
             }
         }
@@ -219,10 +226,10 @@ class InputMappingPropertyTest :
                         )
                     }
                 (keypad + keyboard).forEach { it shouldBe touch }
-                val engine = CombatEngine(table)
+                val engine = CombatEngine(table, fighters)
                 val start = engine.newMatch(a, b)
                 val viaTouch = engine.step(start, mapOf(Side.A to listOfNotNull(touch)))
-                val viaKeys = engine.step(start, mapOf(Side.A to listOfNotNull(keypad.first())))
+                val viaKeys = engine.step(start, mapOf(Side.A to listOfNotNull((keypad + keyboard).first())))
                 viaTouch shouldBe viaKeys
             }
         }

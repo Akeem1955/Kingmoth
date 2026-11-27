@@ -51,7 +51,7 @@ private val stageInput: Arb<List<Action>> =
 private val playerArb: Arb<FighterInit> =
     arbitrary {
         val stats = FighterStats(Arb.int(1..200).bind(), Arb.int(0..20).bind(), Arb.int(0..50).bind(), 0)
-        FighterInit.fresh(stats, Arb.int(0..900).bind())
+        FighterInit.fresh(stats, Arb.int(0..900).bind(), null)
     }
 
 private fun play(
