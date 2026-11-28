@@ -18,6 +18,7 @@ public data class OpponentConfig(
     val jumpChancePct: Int,
     val retreatChancePct: Int,
     val preferredGap: Int,
+    val approachSlack: Int,
 ) {
     /** Returns every rule this file breaks. */
     public fun problems(): List<FieldProblem> {
@@ -25,6 +26,7 @@ public data class OpponentConfig(
         p.nonNegative(reactionTicks.toLong(), "reactionTicks")
         p.positive(decisionIntervalTicks.toLong(), "decisionIntervalTicks")
         p.positive(preferredGap.toLong(), "preferredGap")
+        p.nonNegative(approachSlack.toLong(), "approachSlack")
         listOf(
             "defendChancePct" to defendChancePct,
             "attackChancePct" to attackChancePct,

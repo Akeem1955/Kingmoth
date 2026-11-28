@@ -4,7 +4,7 @@
   "arenaWidth": 240,
   "fighterWidth": 40,
   "moveSpeedPerTick": 2,
-  "blockReductionPct": 50,
+  "blockReductionPct": 80,
   "punch": { "energyCost": 2, "damage": 6, "reach": 48, "startupTicks": 3, "activeTicks": 3, "recoveryTicks": 6 },
   "kick": { "energyCost": 4, "damage": 10, "reach": 56, "startupTicks": 5, "activeTicks": 3, "recoveryTicks": 9 },
   "combo": { "energyCost": 8, "damage": 22, "reach": 50, "startupTicks": 6, "activeTicks": 6, "recoveryTicks": 14 },
@@ -16,5 +16,6 @@
   "jump": { "airTicks": 18, "height": 36 },
   "hitLevels": { "punch": "high", "kick": "low", "combo": "mid" },
   "airHitMaxHeight": 12,
-  "roundBreakTicks": 60
+  "roundBreakTicks": 60,
+  "inputBufferTicks": 8
 }

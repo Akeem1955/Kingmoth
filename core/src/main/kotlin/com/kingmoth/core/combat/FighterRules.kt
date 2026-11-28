@@ -18,22 +18,65 @@ internal class FighterRules(
         side: Side,
         events: MutableList<CombatEvent>,
     ): FighterState {
-        var f = fighter.copy(indicatorTicks = (fighter.indicatorTicks - 1).coerceAtLeast(0))
-        inputs.forEach { action ->
-            val grounded = f.airTick == null
-            f =
-                when (action) {
-                    is Action.Move -> f
-                    is Action.Attack -> startAttack(f, action.kind, side, events)
-                    Action.BlockStart -> startBlock(f, side, events)
-                    Action.BlockEnd -> f.copy(blocking = false)
-                    Action.Jump ->
-                        if (grounded && f.action == null && !f.blocking) f.copy(airTick = 0, crouching = false) else f
-                    Action.CrouchStart -> if (grounded && f.action == null) f.copy(crouching = true) else f
-                    Action.CrouchEnd -> f.copy(crouching = false)
-                }
+        val bufferLeft = (fighter.bufferTicks - 1).coerceAtLeast(0)
+        var f =
+            fighter.copy(
+                indicatorTicks = (fighter.indicatorTicks - 1).coerceAtLeast(0),
+                bufferTicks = bufferLeft,
+                bufferedAttack = fighter.bufferedAttack.takeIf { bufferLeft > 0 },
+            )
+        inputs.forEach { action -> f = applyOne(f, action, side, events) }
+        val buffered = f.bufferedAttack
+        val free = f.action == null && f.airTick == null && !f.blocking
+        return if (buffered != null && free) {
+            startAttack(f.copy(bufferedAttack = null, bufferTicks = 0), buffered, side, events)
+        } else {
+            f
         }
-        return f
+    }
+
+    private fun applyOne(
+        f: FighterState,
+        action: Action,
+        side: Side,
+        events: MutableList<CombatEvent>,
+    ): FighterState {
+        val grounded = f.airTick == null
+        return when (action) {
+            is Action.Move -> f
+            is Action.Attack -> attackOrBuffer(f, action.kind, side, events)
+            Action.BlockStart -> startBlock(f, side, events)
+            Action.BlockEnd -> f.copy(blocking = false)
+            Action.Jump ->
+                if (grounded &&
+                    f.action == null &&
+                    !f.blocking
+                ) {
+                    f.copy(airTick = 0, crouching = false)
+                } else {
+                    f
+                }
+            Action.CrouchStart -> if (grounded && f.action == null) f.copy(crouching = true) else f
+            Action.CrouchEnd -> f.copy(crouching = false)
+        }
+    }
+
+    /**
+     * Starts [kind] now, or, while the Fighter is still finishing an attack or in the air, remembers it for
+     * [CombatTable.inputBufferTicks] so a press made a moment early is not lost.
+     */
+    private fun attackOrBuffer(
+        f: FighterState,
+        kind: AttackKind,
+        side: Side,
+        events: MutableList<CombatEvent>,
+    ): FighterState {
+        val busy = f.action != null || f.airTick != null
+        return if (busy && !f.blocking) {
+            f.copy(bufferedAttack = kind, bufferTicks = table.inputBufferTicks)
+        } else {
+            startAttack(f, kind, side, events)
+        }
     }
 
     /** The base damage [attacker] deals to [defender] this tick, or null when the attack does not connect now. */
@@ -87,7 +130,7 @@ internal class FighterRules(
         side: Side,
         events: MutableList<CombatEvent>,
     ): FighterState {
-        // There is no air attack: a press in the air is ignored rather than refused, so it costs nothing.
+        // There is no air attack: a press in the air waits in the buffer instead, so it costs nothing until landing.
         if (fighter.action != null || fighter.blocking || fighter.airTick != null) return fighter
         val cost = moves.def(fighter, kind).energyCost
         // At zero energy every attack is refused, even one the table prices at 0.

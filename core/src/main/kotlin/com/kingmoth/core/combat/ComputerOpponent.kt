@@ -78,7 +78,8 @@ public class ComputerOpponent(
         val release = listOfNotNull(Action.BlockEnd.takeIf { me.blocking }, Action.CrouchEnd.takeIf { me.crouching })
         val gap = kotlin.math.abs(them.x - me.x)
         val toward = if (them.x >= me.x) Dir.RIGHT else Dir.LEFT
-        val approach = listOfNotNull(Action.Move(toward).takeIf { gap > config.preferredGap })
+        // Only close in once clearly too far, so the Fighter does not twitch back and forth at the boundary.
+        val approach = listOfNotNull(Action.Move(toward).takeIf { gap > config.preferredGap + config.approachSlack })
         val free = me.action == null && me.airTick == null
         if (!free || state.tick % config.decisionIntervalTicks != 0L) return OpponentMove(release + approach, rng)
         val (attack, afterAttack) = chooseAttack(me, gap, rng)

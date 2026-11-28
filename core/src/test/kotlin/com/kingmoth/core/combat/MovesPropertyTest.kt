@@ -112,6 +112,23 @@ class MovesPropertyTest :
             }
         }
 
+        test("an attack pressed during the last one's recovery is buffered and starts as soon as the Fighter is free") {
+            checkAll(moveConfig, Arb.of(AttackKind.PUNCH, AttackKind.KICK)) { kind ->
+                val def = kind.def(table)
+                val total = def.startupTicks + def.activeTicks + def.recoveryTicks
+                val pressAt = (total - table.inputBufferTicks / 2).coerceAtLeast(1)
+                var s = engine.newMatch(fighter(100, 100, null), fighter(100, 0, null))
+                s = engine.step(s, mapOf(Side.A to listOf(Action.Attack(kind))))
+                val started = mutableListOf<Long>()
+                repeat(total + table.inputBufferTicks) { i ->
+                    val input = if (i + 1 == pressAt) listOf(Action.Attack(AttackKind.PUNCH)) else emptyList()
+                    s = engine.step(s, mapOf(Side.A to input))
+                    if (s.events.any { it == CombatEvent.AttackStarted(Side.A, AttackKind.PUNCH) }) started += s.tick
+                }
+                started.size shouldBe 1
+            }
+        }
+
         test("a heal special never raises health above the round-start health") {
             val healer = game.fighters.fighters.first { it.special.effect is SpecialEffect.Heal }
             checkAll(moveConfig, Arb.int(1..200)) { health ->

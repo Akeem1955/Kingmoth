@@ -9,7 +9,8 @@ import com.kingmoth.core.stats.FighterStats
 /**
  * A Fighter's state in a Match. [x] is the Fighter's center along the Arena floor. [fighterId] names the roster
  * Fighter, whose special replaces the combo; it is null in Stages. [airTick] counts ticks since a jump started and
- * is null on the floor.
+ * is null on the floor. [bufferedAttack] is an attack pressed while busy, started as soon as the Fighter is free
+ * within [bufferTicks] more ticks.
  */
 public data class FighterState(
     val x: Int,
@@ -26,6 +27,8 @@ public data class FighterState(
     val fighterId: String? = null,
     val airTick: Int? = null,
     val crouching: Boolean = false,
+    val bufferedAttack: AttackKind? = null,
+    val bufferTicks: Int = 0,
 ) {
     /** How high above the floor the Fighter is, in Arena pixels, on the jump arc from [table]. */
     public fun height(table: CombatTable): Int = airTick?.let { JumpArc.height(it, table.jump) } ?: 0
@@ -194,15 +197,13 @@ public class CombatEngine(
             val fighter = s.fighter(side)
             val other = s.fighter(side.opponent)
             val dash = specials.dashStep(fighter)
-            // High in a jump, a Fighter passes over the opponent instead of stopping against it.
-            val over = maxOf(fighter.height(table), other.height(table)) > table.airHitMaxHeight
             when {
                 dash != null -> {
                     val toward = if (other.x >= fighter.x) Dir.RIGHT else Dir.LEFT
                     s =
                         s.withFighter(
                             side,
-                            fighter.copy(x = movedX(table, fighter.x, other.x, toward.sign * dash, over)),
+                            fighter.copy(x = movedX(table, fighter.x, other.x, toward.sign * dash)),
                         )
                 }
                 dir != null && fighter.action == null && !fighter.blocking && !fighter.crouching ->
@@ -210,13 +211,12 @@ public class CombatEngine(
                         s.withFighter(
                             side,
                             fighter.copy(
-                                x = movedX(table, fighter.x, other.x, dir.sign * table.moveSpeedPerTick, over),
+                                x = movedX(table, fighter.x, other.x, dir.sign * table.moveSpeedPerTick),
                             ),
                         )
                 else -> Unit
             }
         }
-        s = separated(s, table)
         val facingA = if (s.a.x <= s.b.x) Dir.RIGHT else Dir.LEFT
         return s.copy(
             a = s.a.copy(facing = facingA),
@@ -345,6 +345,8 @@ public class CombatEngine(
             indicatorTicks = 0,
             airTick = null,
             crouching = false,
+            bufferedAttack = null,
+            bufferTicks = 0,
         )
         return state.copy(
             a = reset(state.a, center - half, Dir.RIGHT, state.roundStartHealthA),
@@ -382,34 +384,17 @@ private fun startFighter(
     )
 }
 
-/** A signed [step] along the floor, kept inside the Arena and, unless [over] the opponent, never through it. */
+/** A signed [step] along the floor, kept inside the Arena and never through the opponent, even in a jump. */
 private fun movedX(
     table: CombatTable,
     x: Int,
     otherX: Int,
     step: Int,
-    over: Boolean,
 ): Int {
     val target = (x + step).coerceIn(0, table.arenaWidth)
     val towardOther = (otherX - x) * step > 0
     val gapAfter = kotlin.math.abs(otherX - target)
-    return if (!over && towardOther && gapAfter < table.fighterWidth) x else target
-}
-
-/**
- * Pushes Fighters apart when both are low enough to touch but closer than [CombatTable.fighterWidth], which only
- * happens after one lands from a jump over the other. The one already on the left stays on the left.
- */
-private fun separated(
-    s: MatchState,
-    table: CombatTable,
-): MatchState {
-    val low = s.a.height(table) <= table.airHitMaxHeight && s.b.height(table) <= table.airHitMaxHeight
-    if (!low || kotlin.math.abs(s.a.x - s.b.x) >= table.fighterWidth) return s
-    val aLeft = if (s.a.x != s.b.x) s.a.x < s.b.x else s.a.facing == Dir.RIGHT
-    val left = ((s.a.x + s.b.x) / 2 - table.fighterWidth / 2).coerceIn(0, table.arenaWidth - table.fighterWidth)
-    val right = left + table.fighterWidth
-    return s.copy(a = s.a.copy(x = if (aLeft) left else right), b = s.b.copy(x = if (aLeft) right else left))
+    return if (towardOther && gapAfter < table.fighterWidth) x else target
 }
 
 /** The side that won the round this tick, or null for no winner yet or a tie. */
