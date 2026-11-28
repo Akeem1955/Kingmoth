@@ -42,11 +42,16 @@ sealed interface AssetLoadResult {
     ) : AssetLoadResult
 }
 
-/** Loads Arena and Fighter art from the APK's assets, decoding without scaling so every pixel stays exact. */
+/** Loads the HD Arena and Fighter art from the APK's assets, at full size. */
 class AssetLoader(
     private val assets: AssetManager,
 ) {
-    private val options = BitmapFactory.Options().apply { inScaled = false }
+    // HD strips are large, so they live in GPU memory; the renderer only ever draws them with a hardware canvas.
+    private val options =
+        BitmapFactory.Options().apply {
+            inScaled = false
+            inPreferredConfig = Bitmap.Config.HARDWARE
+        }
 
     /** The Arena [arenaId] and every Fighter in [fighterIds]. */
     fun loadVersus(
@@ -68,6 +73,12 @@ class AssetLoader(
             .filter { it.startsWith("arena_") && it.endsWith(".png") }
             .map { it.removePrefix("arena_").removeSuffix(".png") }
             .sorted()
+
+    /** The roster ids among [fighterIds] whose art is shipped in the APK. A Fighter without art is not offered. */
+    fun withArt(fighterIds: List<String>): List<String> {
+        val shipped = assets.list("fighters").orEmpty().toSet()
+        return fighterIds.filter { it in shipped }
+    }
 
     /** The portrait of every Fighter in [fighterIds], for selection screens. */
     fun loadPortraits(fighterIds: List<String>): Result<Map<String, Bitmap>> =
@@ -126,10 +137,10 @@ class AssetLoader(
     ) : Exception("$asset: $reason", cause)
 
     private companion object {
-        const val ARENA_WIDTH = 240
-        const val ARENA_HEIGHT = 180
-        const val FIGHTER_CELL = 96
-        const val EFFECT_CELL = 128
-        const val PORTRAIT_SIZE = 64
+        const val ARENA_WIDTH = 2400
+        const val ARENA_HEIGHT = 1080
+        const val FIGHTER_CELL = 512
+        const val EFFECT_CELL = 640
+        const val PORTRAIT_SIZE = 256
     }
 }

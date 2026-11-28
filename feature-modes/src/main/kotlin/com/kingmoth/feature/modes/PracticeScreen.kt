@@ -161,7 +161,7 @@ private fun Fight(
             factory = { context ->
                 PixelFightView(
                     context = context,
-                    scene = VersusScene(s.art, config.fighters, config.combat.jump.airTicks),
+                    scene = VersusScene(s.art, config.fighters, config.combat.jump.airTicks, config.combat.arenaWidth),
                     driver = s.match,
                     controls = VersusControls(InputMapping(config.controls)),
                     ticksPerSecond = config.combat.ticksPerSecond,

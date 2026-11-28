@@ -1,64 +1,80 @@
 package com.kingmoth.pixelui
 
-import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.Typeface
 import com.kingmoth.core.combat.AttackKind
 import com.kingmoth.core.combat.Side
 import com.kingmoth.core.config.FightersConfig
 import com.kingmoth.core.config.SpecialEffect
 import com.kingmoth.core.display.HudLayout
-import com.kingmoth.core.display.PixelRect
 
 /**
- * Draws one [VersusFrame] into the 240×180 internal image: Arena, both Fighters, special effects and the
- * Versus_Style HUD. Nothing is filtered, so every pixel stays a hard pixel when the image is scaled up.
+ * Draws the Versus_Style screen at the display's own resolution: the HD Arena scaled to cover the screen, both
+ * Fighters and their effects on it, and the HUD on top. [advance] runs once per tick and moves the animations on;
+ * [render] can run on every display refresh and only draws.
  */
 class VersusScene(
     private val art: VersusArt,
     private val fighters: FightersConfig,
     airTicks: Int,
+    worldWidth: Int,
 ) {
-    /** The internal image. */
-    val image: Bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
-
-    private val canvas = Canvas(image)
-    private var hud = HudLayout.versus(WIDTH, HEIGHT)
-
-    /** The part of the image the screen shows. The HUD is laid out inside it so nothing important is cropped. */
-    var viewport: PixelRect = PixelRect(0, 0, WIDTH, HEIGHT)
-        set(value) {
-            field = value
-            hud = HudLayout.versus(value.width, HEIGHT)
-        }
     private val poses = mapOf(Side.A to FighterPose(airTicks), Side.B to FighterPose(airTicks))
-    private val pixels =
+    private var current: Pair<VersusFrame, Map<Side, Pose>>? = null
+
+    /** Arena pixels per engine unit along the floor. */
+    private val unit = art.arena.width.toFloat() / worldWidth
+    private val image =
         Paint().apply {
-            isFilterBitmap = false
-            isAntiAlias = false
+            isFilterBitmap = true
+            isAntiAlias = true
         }
-    private val fill = Paint().apply { isAntiAlias = false }
+    private val fill = Paint().apply { isAntiAlias = true }
     private val text =
         Paint().apply {
-            isAntiAlias = false
-            typeface = Typeface.MONOSPACE
-            textSize = TEXT_SIZE
-            color = HUD_WHITE
+            isAntiAlias = true
+            typeface = Typeface.DEFAULT_BOLD
         }
     private val src = Rect()
-    private val dst = Rect()
+    private val dst = RectF()
+    private var hud = HdHud(0f, 0f)
 
-    /** Renders [frame] into [image]. */
-    fun draw(frame: VersusFrame) {
-        canvas.drawBitmap(art.arena, 0f, 0f, pixels)
+    /** Moves the animations on to [frame]. Call once per tick. */
+    fun advance(frame: VersusFrame) {
+        val chosen =
+            listOf(Side.A to frame.left, Side.B to frame.right).associate { (side, view) ->
+                val won = frame.winner == side || frame.roundWinner == side
+                side to poses.getValue(side).next(view, won, frame.tick) { framesOf(view, it) }
+            }
+        current = frame to chosen
+    }
+
+    /** Draws the last advanced frame into a [width] by [height] screen canvas. */
+    fun render(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+    ) {
+        val (frame, chosen) = current ?: return
+        val scale = maxOf(width.toFloat() / art.arena.width, height.toFloat() / art.arena.height)
+        canvas.save()
+        canvas.translate((width - art.arena.width * scale) / 2, (height - art.arena.height * scale) / 2)
+        canvas.scale(scale, scale)
+        canvas.drawBitmap(art.arena, 0f, 0f, image)
         listOf(Side.A to frame.left, Side.B to frame.right).forEach { (side, view) ->
-            val won = frame.winner == side || frame.roundWinner == side
-            fighter(view, poses.getValue(side).next(view, won, frame.tick) { framesOf(view, it) })
-            effect(view)
+            fighter(canvas, view, chosen.getValue(side))
+            effect(canvas, view)
         }
-        drawHud(frame)
+        canvas.restore()
+        if (hud.width != width.toFloat() ||
+            hud.height != height.toFloat()
+        ) {
+            hud = HdHud(width.toFloat(), height.toFloat())
+        }
+        drawHud(canvas, frame)
     }
 
     private fun framesOf(
@@ -71,6 +87,7 @@ class VersusScene(
         .frames
 
     private fun fighter(
+        canvas: Canvas,
         view: FighterView,
         pose: Pose,
     ) {
@@ -79,12 +96,16 @@ class VersusScene(
                 .getValue(view.fighterId)
                 .strips
                 .getValue(pose.anim)
-        val top = FLOOR_Y - FEET_Y - view.height
-        cell(strip, pose.frame, view.x - CELL / 2, top, mirrored = !view.facingRight)
+        val left = view.x * unit - CELL_CENTER_X
+        val top = FLOOR_Y - CELL_FEET_Y - view.height * unit
+        cell(canvas, strip, pose.frame, left, top, mirrored = !view.facingRight)
     }
 
     /** The special's effect strip, from its first active tick to the end of the move. */
-    private fun effect(view: FighterView) {
+    private fun effect(
+        canvas: Canvas,
+        view: FighterView,
+    ) {
         val attack = view.attack ?: return
         val strip = art.fighters.getValue(view.fighterId).effect
         if (attack.kind != AttackKind.COMBO || strip == null || attack.elapsed < attack.startupTicks) return
@@ -93,17 +114,25 @@ class VersusScene(
         val progress = attack.elapsed - attack.startupTicks
         val frame = (progress * strip.frames / span).coerceIn(0, strip.frames - 1)
         val dir = if (view.facingRight) 1 else -1
-        val travel = if (special.effect == SpecialEffect.Projectile) special.action.reach * progress / span else 0
-        val centerX = view.x + dir * (EFFECT_OFFSET + travel)
-        val top = FLOOR_Y - FEET_Y - view.height
-        cell(strip, frame, centerX - strip.cellWidth / 2, top, mirrored = !view.facingRight)
+        val travel =
+            if (special.effect ==
+                SpecialEffect.Projectile
+            ) {
+                special.action.reach * unit * progress / span
+            } else {
+                0f
+            }
+        val centerX = view.x * unit + dir * (EFFECT_OFFSET + travel)
+        val top = FLOOR_Y - CELL_FEET_Y - view.height * unit
+        cell(canvas, strip, frame, centerX - strip.cellWidth / 2f, top, mirrored = !view.facingRight)
     }
 
     private fun cell(
+        canvas: Canvas,
         strip: Strip,
         frame: Int,
-        left: Int,
-        top: Int,
+        left: Float,
+        top: Float,
         mirrored: Boolean,
     ) {
         val width = strip.cellWidth
@@ -111,117 +140,137 @@ class VersusScene(
         dst.set(left, top, left + width, top + strip.bitmap.height)
         if (mirrored) {
             canvas.save()
-            canvas.scale(-1f, 1f, (left + width / 2).toFloat(), 0f)
-            canvas.drawBitmap(strip.bitmap, src, dst, pixels)
+            canvas.scale(-1f, 1f, left + width / 2f, 0f)
+            canvas.drawBitmap(strip.bitmap, src, dst, image)
             canvas.restore()
         } else {
-            canvas.drawBitmap(strip.bitmap, src, dst, pixels)
+            canvas.drawBitmap(strip.bitmap, src, dst, image)
         }
     }
 
-    private fun drawHud(frame: VersusFrame) {
-        canvas.save()
-        canvas.translate(viewport.left.toFloat(), viewport.top.toFloat())
-        portrait(frame.left, hud.portraitA, mirrored = false)
-        portrait(frame.right, hud.portraitB, mirrored = true)
-        bar(hud.healthBarA, frame.left, fromRight = false)
-        bar(hud.healthBarB, frame.right, fromRight = true)
-        energy(hud.energyA, frame.left, alignRight = false)
-        energy(hud.energyB, frame.right, alignRight = true)
-        val center = hud.timer.left + hud.timer.width / 2f
+    private fun drawHud(
+        canvas: Canvas,
+        frame: VersusFrame,
+    ) {
+        val h = hud
+        portrait(canvas, frame.left, h.portraitLeft, mirrored = false)
+        portrait(canvas, frame.right, h.portraitRight, mirrored = true)
+        bar(canvas, h.barLeft, frame.left, fromRight = false)
+        bar(canvas, h.barRight, frame.right, fromRight = true)
+        text.textSize = h.small
+        text.color = if (frame.left.insufficientEnergy) HUD_YELLOW else HUD_WHITE
+        text.textAlign = Paint.Align.LEFT
+        canvas.drawText("ENERGY ${frame.left.energy}", h.barLeft.left, h.energyBaseline, text)
+        text.color = if (frame.right.insufficientEnergy) HUD_YELLOW else HUD_WHITE
+        text.textAlign = Paint.Align.RIGHT
+        canvas.drawText("ENERGY ${frame.right.energy}", h.barRight.right, h.energyBaseline, text)
         text.textAlign = Paint.Align.CENTER
         text.color = HUD_WHITE
-        val totalRounds = frame.roundsToWin * 2 - 1
-        canvas.drawText("${frame.round}/$totalRounds", center, baseline(hud.roundCounter), text)
-        canvas.drawText(frame.secondsLeft?.toString() ?: "SD", center, baseline(hud.timer), text)
-        banner(frame)
-        canvas.restore()
+        text.textSize = h.large
+        canvas.drawText(frame.secondsLeft?.toString() ?: "SD", h.width / 2, h.timerBaseline, text)
+        text.textSize = h.small
+        canvas.drawText("ROUND ${frame.round}/${frame.roundsToWin * 2 - 1}", h.width / 2, h.roundBaseline, text)
+        banner(canvas, frame)
     }
 
-    /** "K.O." or "TIME" across the middle of the Arena while a round break is on. */
-    private fun banner(frame: VersusFrame) {
+    /** "K.O." or "TIME" across the middle of the screen while a round break is on. */
+    private fun banner(
+        canvas: Canvas,
+        frame: VersusFrame,
+    ) {
         if (!frame.roundOver && frame.winner == null) return
-        val ko = frame.left.health == 0 || frame.right.health == 0
+        val label = if (frame.left.health == 0 || frame.right.health == 0) "K.O." else "TIME"
         text.textAlign = Paint.Align.CENTER
-        text.textSize = BANNER_SIZE
-        text.color = HUD_DARK
-        canvas.drawText(if (ko) "K.O." else "TIME", viewport.width / 2f + 1, BANNER_Y + 1, text)
+        text.textSize = hud.banner
+        text.color = HUD_SHADOW
+        canvas.drawText(label, hud.width / 2 + hud.shadow, hud.height * BANNER_Y + hud.shadow, text)
         text.color = HUD_YELLOW
-        canvas.drawText(if (ko) "K.O." else "TIME", viewport.width / 2f, BANNER_Y, text)
-        text.textSize = TEXT_SIZE
+        canvas.drawText(label, hud.width / 2, hud.height * BANNER_Y, text)
     }
 
     private fun portrait(
+        canvas: Canvas,
         view: FighterView,
-        at: PixelRect,
+        at: RectF,
         mirrored: Boolean,
     ) {
         val bitmap = art.fighters.getValue(view.fighterId).portrait
         src.set(0, 0, bitmap.width, bitmap.height)
-        dst.set(at.left, at.top, at.left + at.width, at.top + at.height)
+        fill.color = HUD_PANEL
+        canvas.drawRoundRect(at, hud.corner, hud.corner, fill)
         if (mirrored) {
             canvas.save()
-            canvas.scale(-1f, 1f, at.left + at.width / 2f, 0f)
-            canvas.drawBitmap(bitmap, src, dst, pixels)
+            canvas.scale(-1f, 1f, at.centerX(), 0f)
+            canvas.drawBitmap(bitmap, src, at, image)
             canvas.restore()
         } else {
-            canvas.drawBitmap(bitmap, src, dst, pixels)
+            canvas.drawBitmap(bitmap, src, at, image)
         }
     }
 
     /** A magenta health bar. The right-hand bar drains toward the center, as in the reference games. */
     private fun bar(
-        at: PixelRect,
+        canvas: Canvas,
+        at: RectF,
         view: FighterView,
         fromRight: Boolean,
     ) {
-        fill.color = HUD_DARK
-        canvas.drawRect(rect(at.left, at.top, at.width, at.height), fill)
-        val filled = HudLayout.fill(view.health, view.maxHealth, at.width - 2)
-        val left = if (fromRight) at.left + 1 + (at.width - 2 - filled) else at.left + 1
+        fill.color = HUD_PANEL
+        canvas.drawRoundRect(at, hud.corner, hud.corner, fill)
+        val inner = at.width() - 2 * hud.inset
+        val filled = HudLayout.fill(view.health, view.maxHealth, inner.toInt()).toFloat()
+        val left = if (fromRight) at.right - hud.inset - filled else at.left + hud.inset
         fill.color = HUD_MAGENTA
-        canvas.drawRect(rect(left, at.top + 1, filled, at.height - 2), fill)
+        canvas.drawRoundRect(
+            left,
+            at.top + hud.inset,
+            left + filled,
+            at.bottom - hud.inset,
+            hud.corner,
+            hud.corner,
+            fill,
+        )
     }
 
-    /** The Energy_Pool as a whole number. It turns yellow while an action was refused for lack of energy. */
-    private fun energy(
-        at: PixelRect,
-        view: FighterView,
-        alignRight: Boolean,
-    ) {
-        text.color = if (view.insufficientEnergy) HUD_YELLOW else HUD_WHITE
-        text.textAlign = if (alignRight) Paint.Align.RIGHT else Paint.Align.LEFT
-        val x = if (alignRight) (at.left + at.width).toFloat() else at.left.toFloat()
-        canvas.drawText("EN ${view.energy}", x, baseline(at), text)
-    }
+    private companion object {
+        /** Where Fighters' feet touch the HD Arena floor, in Arena pixels. */
+        const val FLOOR_Y = 900f
 
-    companion object {
-        /** The internal image size. */
-        const val WIDTH = 240
-        const val HEIGHT = 180
-
-        /** Where Fighters' feet touch the Arena floor. */
-        const val FLOOR_Y = 152
-        private const val FEET_Y = 88
-        private const val CELL = 96
-        private const val EFFECT_OFFSET = 36
-        private const val TEXT_SIZE = 8f
-        private const val BANNER_SIZE = 24f
-        private const val BANNER_Y = 60f
-
-        // The HUD's four colors; with an Arena and two Fighters at 20 each, a screen stays within 64.
-        private const val HUD_DARK = 0xFF1A1020.toInt()
-        private const val HUD_MAGENTA = 0xFFE0308C.toInt()
-        private const val HUD_WHITE = 0xFFF4F0E8.toInt()
-        private const val HUD_YELLOW = 0xFFF0C040.toInt()
+        /** Fighter cells are 512 px with the feet at y 470 and the body centered at x 256. */
+        const val CELL_FEET_Y = 470f
+        const val CELL_CENTER_X = 256f
+        const val EFFECT_OFFSET = 120f
+        const val BANNER_Y = 0.42f
+        const val HUD_PANEL = 0xB0140A18.toInt()
+        const val HUD_MAGENTA = 0xFFE0308C.toInt()
+        const val HUD_WHITE = 0xFFF4F0E8.toInt()
+        const val HUD_YELLOW = 0xFFF0C040.toInt()
+        const val HUD_SHADOW = 0xC0000000.toInt()
     }
 }
 
-private fun baseline(at: PixelRect) = at.top + at.height - 1f
-
-private fun rect(
-    left: Int,
-    top: Int,
-    width: Int,
-    height: Int,
-) = Rect(left, top, left + width, top + height)
+/** HUD geometry in screen pixels for a [width] by [height] screen, all proportional to the height. */
+private class HdHud(
+    val width: Float,
+    val height: Float,
+) {
+    val margin = height * 0.03f
+    val portraitSize = height * 0.15f
+    val corner = height * 0.012f
+    val inset = height * 0.006f
+    val small = height * 0.035f
+    val large = height * 0.075f
+    val banner = height * 0.18f
+    val shadow = height * 0.006f
+    private val center = width * 0.1f
+    private val barHeight = height * 0.045f
+    private val barLeftX = margin * 2 + portraitSize
+    private val barWidth = width / 2 - center / 2 - barLeftX - margin
+    val portraitLeft = RectF(margin, margin, margin + portraitSize, margin + portraitSize)
+    val portraitRight = RectF(width - margin - portraitSize, margin, width - margin, margin + portraitSize)
+    val barLeft = RectF(barLeftX, margin, barLeftX + barWidth, margin + barHeight)
+    val barRight = RectF(width - barLeftX - barWidth, margin, width - barLeftX, margin + barHeight)
+    val energyBaseline = margin + barHeight + small * 1.3f
+    val timerBaseline = margin + large * 0.85f
+    val roundBaseline = timerBaseline + small * 1.2f
+}

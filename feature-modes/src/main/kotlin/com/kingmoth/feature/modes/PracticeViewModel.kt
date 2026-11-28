@@ -198,12 +198,14 @@ class PracticeViewModel
             fighterStats: FighterStats,
             energy: Int,
         ): PracticeUiState {
-            val roster = config.fighters.fighters
+            val withArt = withContext(io) { assets.withArt(config.fighters.fighters.map { it.id }) }
+            val roster = config.fighters.fighters.filter { it.id in withArt }
             val arenas = withContext(io) { assets.arenaIds() }
             val blocker =
                 when {
                     !StatConverter.canEnter(fighterStats) -> NO_HEALTH
                     arenas.isEmpty() -> "No Arena art is installed."
+                    roster.size < 2 -> "At least two Fighters need art to practice."
                     else -> null
                 }
             if (blocker != null) return PracticeUiState.Unavailable(blocker, retry = false)
