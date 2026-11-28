@@ -20,7 +20,7 @@ KingMoth is a standalone fitness app with a game built on top of it.
 | Camera capture | CameraX `ImageAnalysis` (`STRATEGY_KEEP_ONLY_LATEST`) plus `Preview`, front camera by default |
 | AR caterpillar | SceneView `io.github.sceneview:sceneview:4.69.5` (3D only, no `arsceneview`), a transparent `SceneView` composable over the camera preview |
 | Android toolchain (required by SceneView 4.69.5) | compileSdk 37, AGP 9.4.0 or newer, Kotlin 2.3 or newer, Java and Kotlin JVM target 21. minSdk 26 and targetSdk 35 are unchanged (SceneView needs minSdk 24 or higher). |
-| Combat rendering | Custom `SurfaceView` with a fixed-timestep loop, drawing into a 240x180 offscreen bitmap that is integer-scaled to the screen. Used for both Versus_Style and Campaign_Style. |
+| Combat rendering | Custom `SurfaceView` with a fixed 30 Hz simulation, drawing HD 2D art (2400x1080 Arenas, 512x512 Fighter cells) at the display's resolution with filtered scaling, fullscreen. Used for both Versus_Style and Campaign_Style. |
 | Menus, fitness screens and HUD chrome outside the fight | Jetpack Compose |
 | Run tracking | Fused Location Provider (`play-services-location`), `TYPE_STEP_COUNTER` sensor, a foreground service of type `location` |
 | Health data import | Health Connect (`androidx.health.connect:connect-client`), steps and hydration read only |
@@ -358,13 +358,13 @@ The Versus_Style touch overlay (d-pad and four buttons), the Campaign_Style keyp
 
 ### PixelRenderer (client, Req 8)
 
-- Internal resolution is fixed at **240x180** (both dimensions within the 240x320 limit). The HUD occupies the top 36 px (20%).
-- `PixelScaler.layout(screenW, screenH, internalW, internalH)` returns the integer scale `s = max(1, min(floor(screenW/iw), floor(screenH/ih)))`, the destination rectangle and the letterbox or pillarbox bars. On the Pixel 6a in landscape (2400x1080), `s = 6`, giving 1440x1080 with pillarbox bars.
-- Drawing uses `Paint.isFilterBitmap = false` for nearest-neighbor scaling.
-- Sprites are atlas PNGs indexed to a single shared 64-color palette (`palette.json`). A build-time Gradle check fails if a sprite uses a color outside the palette.
+- Art is HD 2D: Arenas are 2400x1080, Fighter strips are rows of 512x512 cells with feet at y 470 and the body centered at x 256, effect strips use 640x512 cells, and portraits are 256x256. Bitmaps are decoded at full size into GPU memory.
+- The Arena is scaled to cover the screen without stretching, cropping evenly at the edges. One engine unit along the floor is `arenaWidthPx / combat.arenaWidth` Arena pixels, and Fighters stand at Arena y 900.
+- Drawing uses filtered bitmap scaling. The HUD is drawn at screen resolution on top, sized from the screen height.
+- The fight is fullscreen: system bars hidden with swipe-to-reveal, drawing into the display cutout, landscape only.
 - Missing assets: `AssetLoader.loadAll(manifest)` loads every asset a Match or Stage needs before it starts, and returns `AssetLoadResult.Failed(assetName)` on the first failure. The screen then shows the named error with a retry action, and the Match or Stage is not started. No placeholder sprite exists (Req 8.8). For an online Match, the client loads assets before it reports ready to `MatchHost`.
-- **Versus_Style** (Modes 1 to 3, Req 8.2 to 8.5): portraits in both top corners, magenta health bars across the top 36 px, the round counter and timer centered, and a mountain or temple Arena background.
-- **Campaign_Style** (Mode 4, Req 8.9 to 8.11): a decorated HUD frame in the top-left with the emblem, a green health bar, a blue energy bar and an orb counter that shows the Energy_Pool as a whole number. The Versus_Style HUD shows each Fighter's Energy_Pool under its health bar, which covers Req 7.5 in both styles. The Stage background uses parallax layers scrolled by `cameraX`, and the keypad overlay sits at the bottom. Both styles share the 240x180 internal resolution, the 64-color palette and integer scaling.
+- **Versus_Style** (Modes 1 to 3, Req 8.2 to 8.5): portraits in both top corners, magenta health bars across the top of the screen, the round counter and timer centered, and a mountain or temple Arena background.
+- **Campaign_Style** (Mode 4, Req 8.9 to 8.11): a decorated HUD frame in the top-left with the emblem, a green health bar, a blue energy bar and an orb counter that shows the Energy_Pool as a whole number. The Versus_Style HUD shows each Fighter's Energy_Pool under its health bar, which covers Req 7.5 in both styles. The Stage background uses parallax layers scrolled by `cameraX`, and the keypad overlay sits at the bottom. Both styles share the HD art sizes and fullscreen cover scaling.
 - Loop: fixed 30 Hz simulation step and render on a `Choreographer` callback. Frame timings are recorded for the 30 fps check.
 - Hatching: a sprite-sheet animation of 3 to 5 s with an always-visible skip control. A `MatchStarter` guards start with an atomic flag so repeated skips start the Match once (Req 5.6).
 
@@ -1091,8 +1091,8 @@ All tests follow the real-implementations-only steering rule. No mocking librari
 
 - **Pose benchmark:** extraction at or above 15 fps over any 1 s window, with the SceneView_Overlay running, overlay latency under 200 ms, and camera release within 1 s (Req 1.2, 1.3, 1.6, 1.12).
 - **Frame time:** 10 minutes of a Match and a Stage driven by a recorded input sequence, at an average of 30 fps or more with no frame over 100 ms (Req 8.7), using Macrobenchmark `FrameTimingMetric`.
-- **Assets:** a build-time check that all sprites fit within 240x180 and one shared palette of 64 colors or fewer (Req 8.1).
-- Screenshot tests for both HUD styles and nearest-neighbor output at several screen sizes (Req 8.2, 8.6, 8.9).
+- **Assets:** a check that every Arena, strip, effect and portrait has the HD size and cell layout the renderer expects (Req 8.1).
+- Screenshot tests for both HUD styles and fullscreen cover scaling at several screen sizes (Req 8.2, 8.6, 8.9).
 - **Pose accuracy:** recorded labeled clips of each of the ten Supported_Exercises, with good and bad form, run through the real MediaPipe model and `FormVerifier` as a regression suite (Req 2). Anti-cheat source checks use recorded clips of screens, still images and looped video.
 - **Run tracking:** a real outdoor run on the device with the screen off checks background recording and the notification (Req 17.4). A mock-location app on a test device checks mock detection (Req 17.7).
 - **Health Connect:** a device with Health Connect and real step and hydration data checks the import and labeling (Req 17.13, 18.10).

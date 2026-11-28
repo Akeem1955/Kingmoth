@@ -76,7 +76,7 @@ All balance values these requirements refer to (multipliers, caps, thresholds, i
 - **Campaign**: Mode 4, a single-player progression through Stages against computer-controlled enemies.
 - **Stage**: One side-scrolling Campaign level with one or more Enemy_Waves, defined in the campaign configuration.
 - **Enemy_Wave**: A group of computer-controlled enemies that spawns at a defined position in a Stage.
-- **Pixel_Style**: The shared retro J2ME visual rules: low-resolution pixel art, a limited color palette and integer nearest-neighbor scaling.
+- **Pixel_Style**: The shared visual rules of the fight screens: high-detail hand-painted 2D art in the spirit of the J2ME reference games, drawn at the display's own resolution.
 - **Versus_Style**: The 1v1 screen style of Modes 1 to 3, modeled on Bruce Lee Iron Fist: two Fighters facing each other on one ground line, portraits in both top corners, health bars across the top, and the round number and timer in the center.
 - **Campaign_Style**: The side-scrolling screen style of Mode 4, modeled on God of War (J2ME): a decorated HUD in the top-left with an emblem, a health bar, an energy bar and an orb counter, and a phone-keypad style touch control overlay.
 
@@ -216,12 +216,12 @@ All balance values these requirements refer to (multipliers, caps, thresholds, i
 
 #### Acceptance Criteria
 
-1. THE KingMoth_App SHALL render all Arena, Stage, Fighter and enemy graphics in Pixel_Style, using a single internal render resolution of 240x320 pixels or lower in each dimension and a palette of no more than 64 distinct colors across all Arena, Stage, Fighter and enemy sprites.
+1. THE KingMoth_App SHALL render all Arena, Stage, Fighter and enemy graphics in Pixel_Style as high-detail 2D art at the display's own resolution, from Arenas of 2400x1080 pixels and Fighter animation cells of 512x512 pixels.
 2. WHILE a Match is in progress, THE KingMoth_App SHALL display the Versus_Style HUD, in which each Fighter's portrait and health bar appear in the top 20% of the screen height, with the Player 1 portrait and health bar on the left half and the Player 2 portrait and health bar on the right half, and the round counter and countdown timer horizontally centered between the two health bars.
-3. WHEN a Fighter's health changes, THE KingMoth_App SHALL update that Fighter's health bar fill so that the filled proportion equals current health divided by maximum health, within 1 pixel of the internal render resolution, within 100 ms of the change.
+3. WHEN a Fighter's health changes, THE KingMoth_App SHALL update that Fighter's health bar fill so that the filled proportion equals current health divided by maximum health, within 1 screen pixel, within 100 ms of the change.
 4. WHILE a Match is in progress, THE KingMoth_App SHALL update the countdown timer display once per second and show the current round number and the total number of rounds in the Match.
 5. WHEN an Arena is loaded, THE KingMoth_App SHALL render a side-view Arena background showing a mountain scene or a temple scene, with the Fighters positioned on a single horizontal ground line.
-6. THE KingMoth_App SHALL scale all pixel graphics using nearest-neighbor scaling with integer scale factors, so that no interpolated or blended pixels appear at any supported screen size, using letterboxing or pillarboxing to fill any remaining screen area.
+6. WHILE a Match or Stage is in progress, THE KingMoth_App SHALL show it fullscreen with the system bars hidden, scaling the Arena to cover the whole screen without stretching and keeping the floor and both Fighters fully visible.
 7. WHILE a Match or Stage is in progress, THE Combat_Engine SHALL render at a minimum of 30 frames per second, measured as an average over any 10-second interval with no single frame taking longer than 100 ms, on the supported reference device.
 8. IF a required Arena, Stage, Fighter or enemy graphic asset fails to load before a Match or Stage starts, THEN THE KingMoth_App SHALL NOT start the Match or Stage, SHALL display an error naming the asset that failed, SHALL offer a retry action, and SHALL leave the Fighter_Stats and Energy_Pool unchanged.
 9. WHILE a Stage is in progress, THE KingMoth_App SHALL display the Campaign_Style HUD in the top-left of the screen, containing the emblem, a health bar, an energy bar and an orb counter that shows the current Energy_Pool as a whole number.

@@ -10,7 +10,7 @@ KingMoth is a native Android fitness app and game (Kotlin) with a Ktor server. D
 - Camera: CameraX, front camera by default, with a switch to the rear camera.
 - Pose estimation: MediaPipe Pose Landmarker (lite model, live-stream mode, GPU delegate with CPU fallback), run on device. Camera frames never leave the device.
 - AR caterpillar: SceneView `io.github.sceneview:sceneview:4.69.5`. Use only the 3D `SceneView` composable, as a transparent overlay (`isOpaque = false`, `SurfaceType.TextureSurface`, `FrameRatePolicy.OnDemand(maxFps = 30)`) over the CameraX preview. Do not use `arsceneview` or `ARSceneView`, because ARCore would take over the camera. `llms.txt` in the repo root is the SceneView API reference. SceneView 4.18.0 is the documented fallback for an older toolchain, and it is not used.
-- Combat rendering: custom SurfaceView, fixed 30 Hz, internal 240x180 image, integer nearest-neighbor scaling, for both the Versus_Style and the Campaign_Style.
+- Combat rendering: custom SurfaceView, fixed 30 Hz simulation, HD 2D art drawn at the display's own resolution with filtered scaling (2400x1080 Arenas, 512x512 Fighter cells), for both the Versus_Style and the Campaign_Style.
 - Run tracking: Fused Location Provider (`play-services-location`), the `TYPE_STEP_COUNTER` sensor, and a foreground service of type `location`.
 - Health data: Health Connect (`androidx.health.connect:connect-client`), read only, steps and hydration.
 - Food: ML Kit barcode scanning (bundled model), and the Open Food Facts API called from the client. The Gemini API (food search and Food_Photo recognition, including nutrient values) is called only through the server. USDA FoodData Central is not used (user decision).
