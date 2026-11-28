@@ -2,6 +2,7 @@ package com.kingmoth.pixelui
 
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.PointF
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
@@ -98,7 +99,7 @@ class VersusScene(
                 .getValue(pose.anim)
         val left = view.x * unit - CELL_CENTER_X
         val top = FLOOR_Y - CELL_FEET_Y - view.height * unit
-        cell(canvas, strip, pose.frame, left, top, mirrored = !view.facingRight)
+        cell(canvas, strip, pose.frame, PointF(left, top), mirrored = !view.facingRight)
     }
 
     /** The special's effect strip, from its first active tick to the end of the move. */
@@ -124,17 +125,18 @@ class VersusScene(
             }
         val centerX = view.x * unit + dir * (EFFECT_OFFSET + travel)
         val top = FLOOR_Y - CELL_FEET_Y - view.height * unit
-        cell(canvas, strip, frame, centerX - strip.cellWidth / 2f, top, mirrored = !view.facingRight)
+        cell(canvas, strip, frame, PointF(centerX - strip.cellWidth / 2f, top), mirrored = !view.facingRight)
     }
 
     private fun cell(
         canvas: Canvas,
         strip: Strip,
         frame: Int,
-        left: Float,
-        top: Float,
+        at: PointF,
         mirrored: Boolean,
     ) {
+        val left = at.x
+        val top = at.y
         val width = strip.cellWidth
         src.set(frame * width, 0, (frame + 1) * width, strip.bitmap.height)
         dst.set(left, top, left + width, top + strip.bitmap.height)
@@ -254,23 +256,40 @@ private class HdHud(
     val width: Float,
     val height: Float,
 ) {
-    val margin = height * 0.03f
-    val portraitSize = height * 0.15f
-    val corner = height * 0.012f
-    val inset = height * 0.006f
-    val small = height * 0.035f
-    val large = height * 0.075f
-    val banner = height * 0.18f
-    val shadow = height * 0.006f
-    private val center = width * 0.1f
-    private val barHeight = height * 0.045f
+    val margin = height * MARGIN
+    val portraitSize = height * PORTRAIT
+    val corner = height * CORNER
+    val inset = height * INSET
+    val small = height * SMALL_TEXT
+    val large = height * LARGE_TEXT
+    val banner = height * BANNER_TEXT
+    val shadow = height * SHADOW
+    private val center = width * CENTER
+    private val barHeight = height * BAR
     private val barLeftX = margin * 2 + portraitSize
     private val barWidth = width / 2 - center / 2 - barLeftX - margin
     val portraitLeft = RectF(margin, margin, margin + portraitSize, margin + portraitSize)
     val portraitRight = RectF(width - margin - portraitSize, margin, width - margin, margin + portraitSize)
     val barLeft = RectF(barLeftX, margin, barLeftX + barWidth, margin + barHeight)
     val barRight = RectF(width - barLeftX - barWidth, margin, width - barLeftX, margin + barHeight)
-    val energyBaseline = margin + barHeight + small * 1.3f
-    val timerBaseline = margin + large * 0.85f
-    val roundBaseline = timerBaseline + small * 1.2f
+    val energyBaseline = margin + barHeight + small * ENERGY_GAP
+    val timerBaseline = margin + large * TIMER_DROP
+    val roundBaseline = timerBaseline + small * ROUND_GAP
+
+    // Every HUD size is a fraction of the screen height, so the HUD looks the same on any phone.
+    private companion object {
+        const val MARGIN = 0.03f
+        const val PORTRAIT = 0.15f
+        const val CORNER = 0.012f
+        const val INSET = 0.006f
+        const val SMALL_TEXT = 0.035f
+        const val LARGE_TEXT = 0.075f
+        const val BANNER_TEXT = 0.18f
+        const val SHADOW = 0.006f
+        const val CENTER = 0.1f
+        const val BAR = 0.045f
+        const val ENERGY_GAP = 1.3f
+        const val TIMER_DROP = 0.85f
+        const val ROUND_GAP = 1.2f
+    }
 }
