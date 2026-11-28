@@ -94,7 +94,7 @@ class PixelFightView(
         val canvas = holder.lockHardwareCanvas() ?: return
         try {
             canvas.drawColor(Color.BLACK)
-            scene.render(canvas, surfaceWidth, surfaceHeight)
+            scene.render(canvas, surfaceWidth, surfaceHeight, (pending.toFloat() / tickNanos).coerceIn(0f, 1f))
             controls.draw(canvas)
         } finally {
             holder.unlockCanvasAndPost(canvas)

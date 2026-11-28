@@ -25,6 +25,7 @@ class VersusScene(
 ) {
     private val poses = mapOf(Side.A to FighterPose(airTicks), Side.B to FighterPose(airTicks))
     private var current: Pair<VersusFrame, Map<Side, Pose>>? = null
+    private var previous: VersusFrame? = null
 
     /** Arena pixels per engine unit along the floor. */
     private val unit = art.arena.width.toFloat() / worldWidth
@@ -48,16 +49,31 @@ class VersusScene(
         val chosen =
             listOf(Side.A to frame.left, Side.B to frame.right).associate { (side, view) ->
                 val won = frame.winner == side || frame.roundWinner == side
-                side to poses.getValue(side).next(view, won, frame.tick) { framesOf(view, it) }
+                side to
+                    poses
+                        .getValue(
+                            side,
+                        ).next(view, won, frame.tick) {
+                            art.fighters
+                                .getValue(view.fighterId)
+                                .strips
+                                .getValue(it)
+                                .frames
+                        }
             }
+        previous = current?.first
         current = frame to chosen
     }
 
-    /** Draws the last advanced frame into a [width] by [height] screen canvas. */
+    /**
+     * Draws the last advanced frame into a [width] by [height] screen canvas. [alpha] (0 to 1) is how far the
+     * display is between the previous tick and this one; positions are blended so motion is smooth at any refresh rate.
+     */
     fun render(
         canvas: Canvas,
         width: Int,
         height: Int,
+        alpha: Float,
     ) {
         val (frame, chosen) = current ?: return
         val scale = maxOf(width.toFloat() / art.arena.width, height.toFloat() / art.arena.height)
@@ -66,8 +82,10 @@ class VersusScene(
         canvas.scale(scale, scale)
         canvas.drawBitmap(art.arena, 0f, 0f, image)
         listOf(Side.A to frame.left, Side.B to frame.right).forEach { (side, view) ->
-            fighter(canvas, view, chosen.getValue(side))
-            effect(canvas, view)
+            val at = blended(previous?.let { if (side == Side.A) it.left else it.right }, view, alpha)
+            fighter(canvas, view, chosen.getValue(side), at)
+            effect(canvas, view, at)
+            if (view.insufficientEnergy) noEnergy(canvas, at)
         }
         canvas.restore()
         if (hud.width != width.toFloat() ||
@@ -78,27 +96,33 @@ class VersusScene(
         drawHud(canvas, frame)
     }
 
-    private fun framesOf(
-        view: FighterView,
-        anim: Anim,
-    ) = art.fighters
-        .getValue(view.fighterId)
-        .strips
-        .getValue(anim)
-        .frames
+    /** "NO ENERGY" above a Fighter whose action was just refused: it must train to earn more. */
+    private fun noEnergy(
+        canvas: Canvas,
+        at: PointF,
+    ) {
+        text.textAlign = Paint.Align.CENTER
+        text.textSize = WARNING_TEXT
+        text.color = HUD_SHADOW
+        val y = FLOOR_Y - CELL_FEET_Y - at.y * unit + WARNING_Y
+        canvas.drawText("NO ENERGY", at.x * unit + SHADOW_PX, y + SHADOW_PX, text)
+        text.color = HUD_YELLOW
+        canvas.drawText("NO ENERGY", at.x * unit, y, text)
+    }
 
     private fun fighter(
         canvas: Canvas,
         view: FighterView,
         pose: Pose,
+        at: PointF,
     ) {
         val strip =
             art.fighters
                 .getValue(view.fighterId)
                 .strips
                 .getValue(pose.anim)
-        val left = view.x * unit - CELL_CENTER_X
-        val top = FLOOR_Y - CELL_FEET_Y - view.height * unit
+        val left = at.x * unit - CELL_CENTER_X
+        val top = FLOOR_Y - CELL_FEET_Y - at.y * unit
         cell(canvas, strip, pose.frame, PointF(left, top), mirrored = !view.facingRight)
     }
 
@@ -106,6 +130,7 @@ class VersusScene(
     private fun effect(
         canvas: Canvas,
         view: FighterView,
+        at: PointF,
     ) {
         val attack = view.attack ?: return
         val strip = art.fighters.getValue(view.fighterId).effect
@@ -123,8 +148,8 @@ class VersusScene(
             } else {
                 0f
             }
-        val centerX = view.x * unit + dir * (EFFECT_OFFSET + travel)
-        val top = FLOOR_Y - CELL_FEET_Y - view.height * unit
+        val centerX = at.x * unit + dir * (EFFECT_OFFSET + travel)
+        val top = FLOOR_Y - CELL_FEET_Y - at.y * unit
         cell(canvas, strip, frame, PointF(centerX - strip.cellWidth / 2f, top), mirrored = !view.facingRight)
     }
 
@@ -242,6 +267,9 @@ class VersusScene(
         const val CELL_FEET_Y = 470f
         const val CELL_CENTER_X = 256f
         const val EFFECT_OFFSET = 120f
+        const val WARNING_TEXT = 46f
+        const val WARNING_Y = 40f
+        const val SHADOW_PX = 3f
         const val BANNER_Y = 0.42f
         const val HUD_PANEL = 0xB0140A18.toInt()
         const val HUD_MAGENTA = 0xFFE0308C.toInt()
@@ -250,6 +278,23 @@ class VersusScene(
         const val HUD_SHADOW = 0xC0000000.toInt()
     }
 }
+
+/**
+ * Where a Fighter is drawn: its floor position and height in engine units, blended from [before] (the previous
+ * tick) toward [view] by [alpha]. A round reset moves Fighters far in one tick; that jump is shown as it is.
+ */
+private fun blended(
+    before: FighterView?,
+    view: FighterView,
+    alpha: Float,
+): PointF {
+    if (before == null || kotlin.math.abs(before.x - view.x) > SNAP_UNITS) {
+        return PointF(view.x.toFloat(), view.height.toFloat())
+    }
+    return PointF(before.x + (view.x - before.x) * alpha, before.height + (view.height - before.height) * alpha)
+}
+
+private const val SNAP_UNITS = 20
 
 /** HUD geometry in screen pixels for a [width] by [height] screen, all proportional to the height. */
 private class HdHud(

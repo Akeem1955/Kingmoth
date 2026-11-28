@@ -81,11 +81,13 @@ class AnalogStick {
         if (pointer == null || radius == 0f) return emptySet()
         val x = (knobX - baseX) / radius
         val y = (knobY - baseY) / radius
+        // Up and down must also outweigh the sideways push, so walking at an angle never jumps or crouches.
+        val vertical = kotlin.math.abs(y) > kotlin.math.abs(x) * VERTICAL_DOMINANCE
         return buildSet {
             if (x < -MOVE_THRESHOLD) add(ControlAction.MOVE_LEFT)
             if (x > MOVE_THRESHOLD) add(ControlAction.MOVE_RIGHT)
-            if (y < -VERTICAL_THRESHOLD) add(ControlAction.JUMP)
-            if (y > VERTICAL_THRESHOLD) add(ControlAction.CROUCH)
+            if (vertical && y < -VERTICAL_THRESHOLD) add(ControlAction.JUMP)
+            if (vertical && y > VERTICAL_THRESHOLD) add(ControlAction.CROUCH)
         }
     }
 
@@ -100,5 +102,6 @@ class AnalogStick {
         // Sideways moves start early; jump and crouch need a deliberate push so walking never triggers them.
         const val MOVE_THRESHOLD = 0.3f
         const val VERTICAL_THRESHOLD = 0.6f
+        const val VERTICAL_DOMINANCE = 0.75f
     }
 }

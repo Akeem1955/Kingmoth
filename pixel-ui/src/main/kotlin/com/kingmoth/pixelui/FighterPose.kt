@@ -36,6 +36,8 @@ class FighterPose(
     private var lastHealth: Int? = null
     private var hurtTicks = 0
     private var endTicks = 0
+    private var walkTicks = 0
+    private var walkClock = 0L
 
     /** The pose for [view] this tick. [frames] gives the frame count of each strip. */
     fun next(
@@ -53,7 +55,7 @@ class FighterPose(
             hurtTicks > 0 -> held(Anim.HIT, (HURT_TICKS - hurtTicks) / HIT_TICKS_PER_FRAME, frames)
             view.blocking -> Pose(Anim.BLOCK, frames(Anim.BLOCK) - 1)
             view.crouching -> Pose(Anim.CROUCH, frames(Anim.CROUCH) - 1)
-            moved -> Pose(Anim.WALK, ((tick / WALK_TICKS_PER_FRAME) % frames(Anim.WALK)).toInt())
+            moved -> Pose(Anim.WALK, ((walkClock / WALK_TICKS_PER_FRAME) % frames(Anim.WALK)).toInt())
             else -> Pose(Anim.IDLE, ((tick / IDLE_TICKS_PER_FRAME) % frames(Anim.IDLE)).toInt())
         }
     }
@@ -63,8 +65,16 @@ class FighterPose(
         view: FighterView,
         won: Boolean,
     ): Boolean {
-        val moved = lastX?.let { it != view.x } ?: false
-        if ((lastHealth ?: view.health) > view.health) hurtTicks = HURT_TICKS
+        // Keep walking a few ticks after the last step, so stop-and-go movement does not flicker to idle.
+        if (lastX?.let { it != view.x } == true) {
+            walkTicks = WALK_LINGER_TICKS
+        } else if (walkTicks > 0) {
+            walkTicks--
+        }
+        val moved = walkTicks > 0
+        if (moved) walkClock++
+        // A blocked hit is shown as the guard holding, not as a recoil.
+        if ((lastHealth ?: view.health) > view.health && !view.blocking) hurtTicks = HURT_TICKS
         lastX = view.x
         lastHealth = view.health
         endTicks = if (won || view.health == 0) endTicks + 1 else 0
@@ -105,7 +115,8 @@ class FighterPose(
         const val HIT_TICKS_PER_FRAME = 3
         const val KNOCKDOWN_TICKS_PER_FRAME = 4
         const val VICTORY_TICKS_PER_FRAME = 5
-        const val WALK_TICKS_PER_FRAME = 4
+        const val WALK_TICKS_PER_FRAME = 3
+        const val WALK_LINGER_TICKS = 4
         const val IDLE_TICKS_PER_FRAME = 6
     }
 }

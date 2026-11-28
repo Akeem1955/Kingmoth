@@ -1,7 +1,6 @@
 package com.kingmoth.pixelui
 
 import android.graphics.Canvas
-import android.graphics.Paint
 import android.view.MotionEvent
 import com.kingmoth.core.combat.Action
 import com.kingmoth.core.combat.InputMapping
@@ -10,59 +9,43 @@ import com.kingmoth.core.config.ControlAction
 import com.kingmoth.core.display.PixelRect
 import kotlin.math.hypot
 
-/** One round action button in screen pixels. [ring] is its accent color. */
-data class TouchButton(
-    val control: ControlAction,
-    val label: String,
-    val x: Float,
-    val y: Float,
-    val radius: Float,
-    val ring: Int,
-)
-
 /**
- * The Versus_Style touch overlay: a floating analog stick (move, jump, crouch) on the left half and a diamond of
- * punch, kick, special and block on the right. Every touch goes through [InputMapping], so touch and keys perform
- * identically (Requirement 6.12).
+ * The Versus_Style touch overlay, styled as a DualSense pad: an analog stick on the left half (move, jump,
+ * crouch) and the four face buttons on the right: □ punch, ✕ kick, △ special and ○ block. Every touch goes through
+ * [InputMapping], so touch and keys perform identically (Requirement 6.12).
  */
 class VersusControls(
     private val mapping: InputMapping,
 ) {
     private val stick = AnalogStick()
+    private val skin = ControllerSkin()
     private var stickHeld: Set<ControlAction> = emptySet()
-    private var buttons: List<TouchButton> = emptyList()
+    private var buttons: List<FaceButton> = emptyList()
     private val pointers = mutableMapOf<Int, ControlAction>()
     private val presses = mutableListOf<Pair<ControlAction, Press>>()
     private var width = 0
-    private val paint = Paint().apply { isAntiAlias = true }
-    private val label =
-        Paint().apply {
-            isAntiAlias = true
-            textAlign = Paint.Align.CENTER
-            isFakeBoldText = true
-        }
 
-    /** Places the controls for a view of [width] by [height] around the game [image]. */
+    /** Places the controls for a view of [width] by [height]. [image] is unused space-wise: controls float on top. */
     fun layout(
         width: Int,
         height: Int,
         image: PixelRect,
     ) {
         this.width = width
-        val side = maxOf(image.left.toFloat(), width * MIN_SIDE_FRACTION)
-        val r = side * BUTTON_FRACTION
+        val unit = minOf(height.toFloat(), image.height.toFloat())
+        val r = unit * BUTTON_FRACTION
         val spread = r * DIAMOND_SPREAD
         val cy = height - spread - r * EDGE_MARGIN
-        val cx = width - side / 2
+        val cx = width - spread - r * EDGE_MARGIN
         buttons =
             listOf(
-                TouchButton(ControlAction.PUNCH, "P", cx, cy + spread, r, PUNCH_RING),
-                TouchButton(ControlAction.KICK, "K", cx + spread, cy, r, KICK_RING),
-                TouchButton(ControlAction.COMBO, "SP", cx, cy - spread, r, SPECIAL_RING),
-                TouchButton(ControlAction.BLOCK, "B", cx - spread, cy, r, BLOCK_RING),
+                FaceButton(ControlAction.COMBO, FaceSymbol.TRIANGLE, "SPECIAL", cx, cy - spread, r),
+                FaceButton(ControlAction.BLOCK, FaceSymbol.CIRCLE, "BLOCK", cx + spread, cy, r),
+                FaceButton(ControlAction.KICK, FaceSymbol.CROSS, "KICK", cx, cy + spread, r),
+                FaceButton(ControlAction.PUNCH, FaceSymbol.SQUARE, "PUNCH", cx - spread, cy, r),
             )
-        stick.place(side / 2, cy, side * STICK_FRACTION)
-        label.textSize = r * LABEL_FRACTION
+        val stickRadius = unit * STICK_FRACTION
+        stick.place(stickRadius * STICK_EDGE, height - stickRadius * STICK_EDGE, stickRadius)
     }
 
     /** Tracks every finger. Returns true when a new control was pressed, so the view can give haptic feedback. */
@@ -84,11 +67,13 @@ class VersusControls(
         return syncStick() || pressed
     }
 
-    /** This tick's actions: every press and release since the last tick, plus a move for each held direction. */
+    /**
+     * This tick's actions: every press and release since the last tick, then the held controls again. Moves,
+     * block and crouch repeat every tick while held, so holding one takes effect as soon as the Fighter can.
+     */
     fun drain(): List<Action> {
-        val moves = setOf(ControlAction.MOVE_LEFT, ControlAction.MOVE_RIGHT)
-        val held = (stickHeld + pointers.values).filter { it in moves }.toSet()
-        val events = presses.filterNot { (c, _) -> c in moves }
+        val held = (stickHeld + pointers.values).filter { it in REPEATED }.toSet()
+        val events = presses.filterNot { (c, p) -> c in MOVES || (c in REPEATED && p == Press.DOWN) }
         presses.clear()
         return events.mapNotNull { (c, p) -> mapping.toAction(c, p) } +
             held.mapNotNull { mapping.toAction(it, Press.DOWN) }
@@ -96,34 +81,9 @@ class VersusControls(
 
     /** Draws the controls over the whole view. */
     fun draw(canvas: Canvas) {
-        drawStick(canvas)
+        skin.stick(canvas, stick, stick.pointer != null)
         val down = pointers.values.toSet()
-        buttons.forEach { b ->
-            val active = b.control in down
-            paint.style = Paint.Style.FILL
-            paint.color = if (active) b.ring and PRESSED_ALPHA_MASK else BUTTON_FILL
-            canvas.drawCircle(b.x, b.y, b.radius, paint)
-            paint.style = Paint.Style.STROKE
-            paint.strokeWidth = b.radius * RING_WIDTH
-            paint.color = b.ring
-            canvas.drawCircle(b.x, b.y, b.radius * RING_INSET, paint)
-            label.color = if (active) LABEL_DARK else LABEL_LIGHT
-            canvas.drawText(b.label, b.x, b.y + label.textSize * LABEL_DROP, label)
-        }
-    }
-
-    private fun drawStick(canvas: Canvas) {
-        val r = stick.radius
-        paint.style = Paint.Style.FILL
-        paint.color = STICK_BASE
-        canvas.drawCircle(stick.baseX, stick.baseY, r, paint)
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = r * RING_WIDTH / 2
-        paint.color = STICK_RIM
-        canvas.drawCircle(stick.baseX, stick.baseY, r, paint)
-        paint.style = Paint.Style.FILL
-        paint.color = if (stick.pointer != null) KNOB_ACTIVE else KNOB_IDLE
-        canvas.drawCircle(stick.knobX, stick.knobY, r * KNOB_FRACTION, paint)
+        buttons.forEach { skin.button(canvas, it, it.control in down) }
     }
 
     private fun down(
@@ -166,28 +126,13 @@ class VersusControls(
     }
 
     private companion object {
-        const val MIN_SIDE_FRACTION = 0.16f
-        const val BUTTON_FRACTION = 0.19f
-        const val DIAMOND_SPREAD = 1.55f
-        const val STICK_FRACTION = 0.34f
-        const val EDGE_MARGIN = 1.3f
-        const val KNOB_FRACTION = 0.45f
-        const val LABEL_FRACTION = 0.7f
-        const val LABEL_DROP = 0.35f
-        const val RING_WIDTH = 0.12f
-        const val RING_INSET = 0.92f
-        const val TOUCH_SLOP = 1.15f
-        const val PRESSED_ALPHA_MASK = 0xDDFFFFFF.toInt()
-        const val BUTTON_FILL = 0x33000000
-        const val STICK_BASE = 0x30FFFFFF
-        const val STICK_RIM = 0x66FFFFFF
-        const val KNOB_IDLE = 0x77FFFFFF
-        const val KNOB_ACTIVE = 0xCCFFFFFF.toInt()
-        const val LABEL_LIGHT = 0xEEFFFFFF.toInt()
-        const val LABEL_DARK = 0xEE101010.toInt()
-        const val PUNCH_RING = 0xFFE0453A.toInt()
-        const val KICK_RING = 0xFF3A8BE0.toInt()
-        const val SPECIAL_RING = 0xFFE8B23A.toInt()
-        const val BLOCK_RING = 0xFF4CC46A.toInt()
+        val MOVES = setOf(ControlAction.MOVE_LEFT, ControlAction.MOVE_RIGHT)
+        val REPEATED = MOVES + setOf(ControlAction.BLOCK, ControlAction.CROUCH)
+        const val BUTTON_FRACTION = 0.085f
+        const val DIAMOND_SPREAD = 1.7f
+        const val EDGE_MARGIN = 1.6f
+        const val STICK_FRACTION = 0.17f
+        const val STICK_EDGE = 1.55f
+        const val TOUCH_SLOP = 1.3f
     }
 }
