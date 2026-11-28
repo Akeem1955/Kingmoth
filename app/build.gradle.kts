@@ -39,6 +39,7 @@ dependencies {
     implementation(project(":feature-fitness"))
     implementation(project(":feature-workout"))
     implementation(project(":feature-modes"))
+    implementation(project(":pixel-ui"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.activity.compose)

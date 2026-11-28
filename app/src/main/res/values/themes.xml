@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The window behind Compose, matched to the Luna Moon light theme so nothing flashes at launch. -->
+    <style name="Theme.KingMoth" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/km_background</item>
+    </style>
+    <color name="km_background">#F7F4EC</color>
+</resources>
+

@@ -2,6 +2,7 @@ package com.kingmoth.feature.workout
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.kingmoth.core.config.ExerciseConversion
 import com.kingmoth.core.config.ExerciseRule
 import com.kingmoth.core.config.GameConfig
 import com.kingmoth.core.model.Exercise
@@ -45,9 +46,10 @@ data class SessionHud(
 
 /** Where the workout screen is. */
 sealed interface WorkoutUiState {
-    /** Choosing an exercise from the library. */
+    /** Choosing an exercise from the library. [gains] says which stat each exercise builds and how much per Rep. */
     data class Library(
         val exercises: List<Pair<Exercise, ExerciseRule>>,
+        val gains: Map<Exercise, ExerciseConversion>,
     ) : WorkoutUiState
 
     /** A Workout_Session is running. */
@@ -59,10 +61,11 @@ sealed interface WorkoutUiState {
         val cameraError: String?,
     ) : WorkoutUiState
 
-    /** The session ended and its Reps were saved on the device for sync. */
+    /** The session ended and its Reps were saved on the device for sync. [gain] is what those Reps build. */
     data class Saved(
         val exercise: Exercise,
         val reps: Int,
+        val gain: ExerciseConversion?,
     ) : WorkoutUiState
 }
 
@@ -105,7 +108,8 @@ class WorkoutViewModel
         private val activity: ActivityRepository,
     ) : ViewModel() {
         private val library = Exercise.entries.map { it to config.formRules.ruleFor(it) }
-        private val mutable = MutableStateFlow<WorkoutUiState>(WorkoutUiState.Library(library))
+        private val mutable =
+            MutableStateFlow<WorkoutUiState>(WorkoutUiState.Library(library, config.conversion.exercises))
         private var verifier: FormVerifier? = null
         private var tracker: TrackerState? = null
         private val repTimes = mutableListOf<Long>()
@@ -127,7 +131,7 @@ class WorkoutViewModel
                         )
                     }
                 WorkoutEvent.End -> end()
-                WorkoutEvent.Done -> mutable.value = WorkoutUiState.Library(library)
+                WorkoutEvent.Done -> mutable.value = WorkoutUiState.Library(library, config.conversion.exercises)
             }
         }
 
@@ -197,7 +201,8 @@ class WorkoutViewModel
             val session = mutable.value as? WorkoutUiState.Session ?: return
             val name = session.exercise.name.lowercase()
             val records = repTimes.map { RepRecordDto(UUID.randomUUID().toString(), name, sessionClockToWall(it)) }
-            mutable.value = WorkoutUiState.Saved(session.exercise, records.size)
+            mutable.value =
+                WorkoutUiState.Saved(session.exercise, records.size, config.conversion.exercises[session.exercise])
             verifier = null
             tracker = null
             viewModelScope.launch { if (records.isNotEmpty()) activity.saveReps(records) }

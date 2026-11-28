@@ -8,6 +8,7 @@ import com.kingmoth.core.activity.StreakCalculator
 import com.kingmoth.core.config.ExerciseTarget
 import com.kingmoth.core.config.GameConfig
 import com.kingmoth.core.model.Exercise
+import com.kingmoth.core.stats.RepCounts
 import com.kingmoth.data.local.LocalRecord
 import com.kingmoth.data.local.RecordKind
 import com.kingmoth.data.local.SyncState
@@ -82,6 +83,10 @@ class DaySummaryCalculator(
             rejected = records.count { it.syncState == SyncState.REJECTED && it.dayKey == today.toString() },
         )
     }
+
+    /** Every verified Rep in [records] that the server has not rejected, per exercise, for the Fighter preview. */
+    fun allReps(records: List<LocalRecord>): RepCounts =
+        RepCounts(repCounts(records.filter { it.syncState != SyncState.REJECTED }).mapValues { it.value.toLong() })
 
     private fun repCounts(day: List<LocalRecord>): Map<Exercise, Int> =
         day

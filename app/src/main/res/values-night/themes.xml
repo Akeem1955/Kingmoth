@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The window behind Compose, matched to the Atlas Ember dark theme. -->
+    <style name="Theme.KingMoth" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/km_background</item>
+    </style>
+    <color name="km_background">#120B08</color>
+</resources>
+

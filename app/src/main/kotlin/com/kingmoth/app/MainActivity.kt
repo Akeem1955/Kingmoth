@@ -3,6 +3,7 @@ package com.kingmoth.app
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,7 +19,6 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -41,6 +41,7 @@ import com.kingmoth.feature.fitness.DashboardScreen
 import com.kingmoth.feature.modes.GamesScreen
 import com.kingmoth.feature.modes.PracticeScreen
 import com.kingmoth.feature.workout.WorkoutScreen
+import com.kingmoth.pixelui.theme.KingMothTheme
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
@@ -110,8 +111,10 @@ class AppViewModel
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Edge-to-edge also picks light or dark status-bar icons from the phone's theme.
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        setContent { MaterialTheme(colorScheme = darkColorScheme()) { KingMothApp() } }
+        setContent { KingMothTheme { KingMothApp() } }
     }
 }
 
@@ -157,7 +160,13 @@ private fun MainNavigation(nav: NavHostController = rememberNavController()) {
                     Destination.entries.forEach { d ->
                         NavigationBarItem(
                             selected = entry?.destination?.route == d.route,
-                            onClick = { nav.navigate(d.route) { launchSingleTop = true } },
+                            onClick = {
+                                nav.navigate(d.route) {
+                                    popUpTo(Destination.TODAY.route) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            },
                             icon = { Icon(d.icon, contentDescription = d.label) },
                             label = { Text(d.label) },
                             modifier = Modifier.testTag("nav_${d.route}"),

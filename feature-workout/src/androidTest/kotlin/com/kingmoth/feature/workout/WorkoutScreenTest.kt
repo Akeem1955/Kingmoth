@@ -37,6 +37,7 @@ class WorkoutScreenTest {
         compose.setContent {
             WorkoutLibrary(
                 Exercise.entries.map { it to config.formRules.ruleFor(it) },
+                config.conversion.exercises,
             ) { picked = it }
         }
         Exercise.entries.take(3).forEach { compose.onNodeWithTag("exercise_${it.name.lowercase()}").assertExists() }

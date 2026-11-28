@@ -49,7 +49,7 @@ class DashboardContentTest {
         val goals = Goals(hydrationTargetMl = 2_957, null, null, null, null, null, null, WaterUnit.FL_OZ)
         compose.setContent {
             DashboardContent(
-                DashboardUiState.Ready(summary(pending = 2), goals, 2_957, stuckRecords = 0),
+                DashboardUiState.Ready(summary(pending = 2), goals, 2_957, stuckRecords = 0, fighter = null, hour = 9),
             ) {}
         }
         compose.onNodeWithText("4 days").assertExists()
