@@ -19,6 +19,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,6 +33,10 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kingmoth.pixelui.audio.LocalGameAudio
+import com.kingmoth.pixelui.audio.Music
+import com.kingmoth.pixelui.audio.MusicWhileShown
+import com.kingmoth.pixelui.audio.Sfx
 
 /** The workout tab: the exercise library, then the AR_Workout_View, then the session summary. */
 @Composable
@@ -39,8 +44,27 @@ fun WorkoutScreen(viewModel: WorkoutViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     when (val s = state) {
         is WorkoutUiState.Library -> WorkoutLibrary(s.exercises, s.gains) { viewModel.onEvent(WorkoutEvent.Select(it)) }
-        is WorkoutUiState.Session -> CameraGate { ArWorkoutView(s, viewModel::onEvent) }
-        is WorkoutUiState.Saved -> SessionSummary(s) { viewModel.onEvent(WorkoutEvent.Done) }
+        is WorkoutUiState.Session -> {
+            MusicWhileShown(Music.WORKOUT)
+            RepSound(s.hud.reps)
+            CameraGate { ArWorkoutView(s, viewModel::onEvent) }
+        }
+        is WorkoutUiState.Saved -> {
+            val audio = LocalGameAudio.current
+            LaunchedEffect(s) { audio.play(Sfx.LEVEL_UP) }
+            SessionSummary(s) { viewModel.onEvent(WorkoutEvent.Done) }
+        }
+    }
+}
+
+/** Plays the Rep sound each time the counted [reps] goes up. */
+@Composable
+private fun RepSound(reps: Int) {
+    val audio = LocalGameAudio.current
+    var heard by remember { mutableStateOf(reps) }
+    LaunchedEffect(reps) {
+        if (reps > heard) audio.play(Sfx.REP_COUNTED)
+        heard = reps
     }
 }
 
