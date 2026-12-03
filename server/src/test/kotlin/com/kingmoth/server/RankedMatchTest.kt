@@ -3,6 +3,7 @@ package com.kingmoth.server
 import com.kingmoth.protocol.ClientMsg
 import com.kingmoth.protocol.InputAction
 import com.kingmoth.protocol.LeaderboardRowDto
+import com.kingmoth.protocol.MatchOutcomeDto
 import com.kingmoth.protocol.RepBatchDto
 import com.kingmoth.protocol.RepRecordDto
 import com.kingmoth.protocol.ServerMsg
@@ -101,7 +102,7 @@ class RankedMatchTest :
                 wsB.close()
                 withTimeout(5_000) { wsA.next<ServerMsg.OpponentDisconnected>() }.secondsToReconnect shouldBe 30
                 val ended = withTimeout(40_000) { wsA.next<ServerMsg.MatchEnded>() }
-                ended.youWon shouldBe true
+                ended.outcome shouldBe MatchOutcomeDto.WON
                 ended.byForfeit shouldBe true
                 (ended.newRating > TestServer.game.rating.initialRating) shouldBe true
                 val board = client.get("/leaderboard") { bearerAuth(a.accessToken) }.body<List<LeaderboardRowDto>>()

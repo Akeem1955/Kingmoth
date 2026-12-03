@@ -6,6 +6,7 @@ import com.kingmoth.core.combat.CombatEngine
 import com.kingmoth.core.combat.Dir
 import com.kingmoth.core.combat.FighterInit
 import com.kingmoth.core.combat.FighterState
+import com.kingmoth.core.combat.MatchOutcome
 import com.kingmoth.core.combat.MatchPhase
 import com.kingmoth.core.combat.MatchState
 import com.kingmoth.core.combat.Side
@@ -13,7 +14,9 @@ import com.kingmoth.core.config.CombatTable
 import com.kingmoth.core.config.FightersConfig
 import com.kingmoth.protocol.FighterSnapshot
 import com.kingmoth.protocol.InputAction
+import com.kingmoth.protocol.MatchOutcomeDto
 import com.kingmoth.protocol.MatchSnapshot
+import com.kingmoth.protocol.RoundWinnerDto
 import com.kingmoth.protocol.ServerMsg
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.ClosedSendChannelException
@@ -40,14 +43,25 @@ data class Seat(
     val channel: PlayerChannel,
 )
 
-/** How a hosted Match ended. */
-data class HostedResult(
-    val winner: UUID,
-    val loser: UUID,
-    val byForfeit: Boolean,
-    val remainingEnergyWinner: Int,
-    val remainingEnergyLoser: Int,
-)
+/** How a hosted Match ended. Remaining energy is each Fighter's remaining Energy_Pool, not its round energy. */
+sealed interface HostedResult {
+    /** [winner] won, in the engine or because [loser] did not reconnect in time ([byForfeit]). */
+    data class Won(
+        val winner: UUID,
+        val loser: UUID,
+        val byForfeit: Boolean,
+        val remainingEnergyWinner: Int,
+        val remainingEnergyLoser: Int,
+    ) : HostedResult
+
+    /** Neither player won: a stuck sudden death that health and the last hit could not decide. */
+    data class Draw(
+        val playerA: UUID,
+        val playerB: UUID,
+        val remainingEnergyA: Int,
+        val remainingEnergyB: Int,
+    ) : HostedResult
+}
 
 /** The fixed rules a Match runs with. */
 data class MatchRules(
@@ -60,6 +74,9 @@ data class MatchRules(
 /**
  * The authoritative Combat_Engine for one online Match. Clients only send inputs; this class validates them,
  * steps the engine at the table's tick rate, and sends both players the resulting state.
+ *
+ * [onEnd] records the result and returns the players' ratings after it: the winner's and the loser's for
+ * [HostedResult.Won], player A's and player B's for [HostedResult.Draw].
  */
 class MatchHost(
     val matchId: String,
@@ -148,36 +165,66 @@ class MatchHost(
                 state to gone
             }
         when {
-            forfeiter != null -> end(winnerSide = forfeiter.opponent, byForfeit = true)
+            // A forfeit always has a winner: the player who stayed.
+            forfeiter != null -> end(MatchOutcome.Won(forfeiter.opponent), byForfeit = true)
             else -> {
                 Side.entries.forEach { side -> deliver(side, ServerMsg.Snapshot(view(stepped, side, rules.table))) }
                 stepped.result?.takeIf { stepped.phase == MatchPhase.MATCH_END }?.let {
-                    end(
-                        it.winner,
-                        byForfeit = false,
-                    )
+                    end(it.outcome, byForfeit = false)
                 }
             }
         }
     }
 
     private suspend fun end(
-        winnerSide: Side,
+        outcome: MatchOutcome,
         byForfeit: Boolean,
     ) {
         val already = mutex.withLock { finished.also { finished = true } }
         if (already) return
+        when (outcome) {
+            is MatchOutcome.Won -> endWon(outcome.side, byForfeit)
+            MatchOutcome.Draw -> {
+                check(!byForfeit) { "a forfeit always has a winner" }
+                endDraw()
+            }
+        }
+    }
+
+    private suspend fun endWon(
+        winnerSide: Side,
+        byForfeit: Boolean,
+    ) {
         val result =
-            HostedResult(
+            HostedResult.Won(
                 winner = players.getValue(winnerSide),
                 loser = players.getValue(winnerSide.opponent),
                 byForfeit = byForfeit,
-                remainingEnergyWinner = state.fighter(winnerSide).energy,
-                remainingEnergyLoser = state.fighter(winnerSide.opponent).energy,
+                remainingEnergyWinner = state.fighter(winnerSide).remainingPool,
+                remainingEnergyLoser = state.fighter(winnerSide.opponent).remainingPool,
             )
         val (winnerRating, loserRating) = onEnd(result)
-        deliver(winnerSide, ServerMsg.MatchEnded(true, winnerRating, result.remainingEnergyWinner, byForfeit))
-        deliver(winnerSide.opponent, ServerMsg.MatchEnded(false, loserRating, result.remainingEnergyLoser, byForfeit))
+        deliver(
+            winnerSide,
+            ServerMsg.MatchEnded(MatchOutcomeDto.WON, winnerRating, result.remainingEnergyWinner, byForfeit),
+        )
+        deliver(
+            winnerSide.opponent,
+            ServerMsg.MatchEnded(MatchOutcomeDto.LOST, loserRating, result.remainingEnergyLoser, byForfeit),
+        )
+    }
+
+    private suspend fun endDraw() {
+        val result =
+            HostedResult.Draw(
+                playerA = players.getValue(Side.A),
+                playerB = players.getValue(Side.B),
+                remainingEnergyA = state.a.remainingPool,
+                remainingEnergyB = state.b.remainingPool,
+            )
+        val (ratingA, ratingB) = onEnd(result)
+        deliver(Side.A, ServerMsg.MatchEnded(MatchOutcomeDto.DRAW, ratingA, result.remainingEnergyA, byForfeit = false))
+        deliver(Side.B, ServerMsg.MatchEnded(MatchOutcomeDto.DRAW, ratingB, result.remainingEnergyB, byForfeit = false))
     }
 
     /** Sends to [side] if connected. A closed connection counts as a disconnect and starts the reconnect window. */
@@ -205,8 +252,8 @@ class MatchHost(
         val log = LoggerFactory.getLogger(MatchHost::class.java)
         const val MS_PER_SECOND = 1000L
 
-        /** A move, a jump or crouch, and an attack is the most a player can do in one tick. */
-        const val MAX_INPUTS_PER_TICK = 3
+        /** A move, a dash, a jump or crouch, and an attack is the most a player can do in one tick. */
+        const val MAX_INPUTS_PER_TICK = 4
     }
 }
 
@@ -224,6 +271,8 @@ private fun view(
         opponent = snapshot(s.fighter(side.opponent), table),
         yourRoundWins = if (side == Side.A) s.roundWinsA else s.roundWinsB,
         opponentRoundWins = if (side == Side.A) s.roundWinsB else s.roundWinsA,
+        roundOver = s.phase == MatchPhase.ROUND_BREAK,
+        roundWinner = s.roundWinner?.let { if (it == side) RoundWinnerDto.YOU else RoundWinnerDto.OPPONENT },
     )
 
 private fun snapshot(
@@ -248,6 +297,10 @@ private fun snapshot(
         attackTicks = f.action?.elapsed,
         height = f.height(table),
         crouching = f.crouching,
+        airTick = f.airTick,
+        dashing = f.dash != null,
+        projectileX = f.projectile?.x,
+        projectileTravelled = f.projectile?.travelled ?: 0,
     )
 
 private fun toAction(action: InputAction): Action =
@@ -262,4 +315,6 @@ private fun toAction(action: InputAction): Action =
         InputAction.JUMP -> Action.Jump
         InputAction.CROUCH_START -> Action.CrouchStart
         InputAction.CROUCH_END -> Action.CrouchEnd
+        InputAction.DASH_LEFT -> Action.Dash(Dir.LEFT)
+        InputAction.DASH_RIGHT -> Action.Dash(Dir.RIGHT)
     }

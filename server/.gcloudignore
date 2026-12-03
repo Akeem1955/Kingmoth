@@ -1,0 +1,7 @@
+# Upload only the Dockerfile and the built distribution to Cloud Build.
+*
+!Dockerfile
+!build/
+build/*
+!build/install/
+!build/install/**

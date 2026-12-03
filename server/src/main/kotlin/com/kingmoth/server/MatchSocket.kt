@@ -61,6 +61,8 @@ private suspend fun DefaultWebSocketServerSession.handle(
 ) {
     when (msg) {
         is ClientMsg.Queue -> services.play.ranked.enqueue(accountId, msg.fighterId, channel)
+        is ClientMsg.CreateRoom -> services.play.ranked.createRoom(accountId, msg.fighterId, channel)
+        is ClientMsg.JoinRoom -> services.play.ranked.joinRoom(accountId, msg.code, msg.fighterId, channel)
         ClientMsg.Cancel -> services.play.ranked.cancel(accountId)
         is ClientMsg.Input -> {
             val host = services.play.ranked.matchFor(accountId)

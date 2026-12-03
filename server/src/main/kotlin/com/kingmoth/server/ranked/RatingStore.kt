@@ -14,7 +14,10 @@ import java.time.Clock
 import java.time.Instant
 import java.util.UUID
 
-/** Ranked_Ratings and the Leaderboard. Rating updates and the match row are written in one transaction. */
+/**
+ * Ranked_Ratings and the Leaderboard. Rating updates and the match row are written in one transaction. A drawn
+ * Match has a NULL winner.
+ */
 class RatingStore(
     private val db: Database,
     private val config: RatingConfig,
@@ -52,6 +55,29 @@ class RatingStore(
                 now,
             )
             nw to nl
+        }
+
+    /**
+     * Records a drawn ranked Match between [a] and [b] with no winner and returns their ratings, which a draw
+     * leaves unchanged.
+     */
+    suspend fun recordDraw(
+        a: UUID,
+        b: UUID,
+    ): Pair<Int, Int> =
+        db.transaction { c ->
+            val ra = lockRating(c, a)
+            val rb = lockRating(c, b)
+            c.update(
+                INSERT_MATCH,
+                UUID.randomUUID(),
+                a,
+                b,
+                null,
+                false,
+                clock.instant(),
+            )
+            ra to rb
         }
 
     /** The top of the Leaderboard. */

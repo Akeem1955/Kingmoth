@@ -139,6 +139,28 @@ public enum class InputAction {
 
     @SerialName("crouchEnd")
     CROUCH_END,
+
+    /** Asks for a dash to the left. The server checks and charges the dash cost itself. */
+    @SerialName("dashLeft")
+    DASH_LEFT,
+
+    /** Asks for a dash to the right. The server checks and charges the dash cost itself. */
+    @SerialName("dashRight")
+    DASH_RIGHT,
+}
+
+/** How a finished online Match ended for the player who receives it. */
+@Serializable
+public enum class MatchOutcomeDto {
+    @SerialName("won")
+    WON,
+
+    @SerialName("lost")
+    LOST,
+
+    /** Neither Fighter won: a stuck sudden death that health and the last hit could not decide. */
+    @SerialName("draw")
+    DRAW,
 }
 
 /** Messages a client sends over the Match WebSocket. None of them can carry stats or energy. */
@@ -151,10 +173,25 @@ public sealed interface ClientMsg {
         val fighterId: String,
     ) : ClientMsg
 
-    /** Leave the ranked queue. */
+    /** Leave the ranked queue, or close the friend room this player opened. */
     @Serializable
     @SerialName("cancel")
     public data object Cancel : ClientMsg
+
+    /** Open a friend room as the roster Fighter [fighterId]. The server answers with its join code. */
+    @Serializable
+    @SerialName("createRoom")
+    public data class CreateRoom(
+        val fighterId: String,
+    ) : ClientMsg
+
+    /** Join the friend room with [code] as the roster Fighter [fighterId]. The Match starts at once. */
+    @Serializable
+    @SerialName("joinRoom")
+    public data class JoinRoom(
+        val code: String,
+        val fighterId: String,
+    ) : ClientMsg
 
     /** One input, numbered so the server can report rejections. */
     @Serializable
@@ -188,9 +225,28 @@ public data class FighterSnapshot(
     val attackTicks: Int?,
     val height: Int,
     val crouching: Boolean,
+    /** Ticks since the jump started, or null on the floor, so the client can time the jump animation. */
+    val airTick: Int?,
+    val dashing: Boolean,
+    /** Where this Fighter's projectile is while it flies, or null, and how far it has flown. */
+    val projectileX: Int?,
+    val projectileTravelled: Int,
 )
 
-/** The authoritative Match state the client renders. */
+/** Who won the round that just ended, from the receiver's point of view. */
+@Serializable
+public enum class RoundWinnerDto {
+    @SerialName("you")
+    YOU,
+
+    @SerialName("opponent")
+    OPPONENT,
+}
+
+/**
+ * The authoritative Match state the client renders. [roundOver] is true during the pause after a round, and
+ * [roundWinner] says who won it, or is null for a tied round (sudden death follows) or while a round is on.
+ */
 @Serializable
 public data class MatchSnapshot(
     val tick: Long,
@@ -201,6 +257,8 @@ public data class MatchSnapshot(
     val opponent: FighterSnapshot,
     val yourRoundWins: Int,
     val opponentRoundWins: Int,
+    val roundOver: Boolean,
+    val roundWinner: RoundWinnerDto?,
 )
 
 /** Messages the server sends over the Match WebSocket. */
@@ -214,13 +272,21 @@ public sealed interface ServerMsg {
         val promptDue: Boolean,
     ) : ServerMsg
 
-    /** Paired with an opponent. */
+    /** A friend room is open. Another player joins it with [code]. */
+    @Serializable
+    @SerialName("roomCreated")
+    public data class RoomCreated(
+        val code: String,
+    ) : ServerMsg
+
+    /** Paired with an opponent. [ranked] is false for a friend Match, which changes no rating. */
     @Serializable
     @SerialName("matched")
     public data class Matched(
         val matchId: String,
         val opponentUsername: String,
         val opponentRating: Int,
+        val ranked: Boolean,
     ) : ServerMsg
 
     /** The state after a tick. */
@@ -245,11 +311,14 @@ public sealed interface ServerMsg {
         val secondsToReconnect: Long,
     ) : ServerMsg
 
-    /** The Match is over. */
+    /**
+     * The Match is over. [newRating] is unchanged after a draw. [remainingEnergy] is the receiver's remaining
+     * Energy_Pool: the round energy left plus the shares the Match did not release.
+     */
     @Serializable
     @SerialName("matchEnded")
     public data class MatchEnded(
-        val youWon: Boolean,
+        val outcome: MatchOutcomeDto,
         val newRating: Int,
         val remainingEnergy: Int,
         val byForfeit: Boolean,
