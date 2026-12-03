@@ -1,23 +1,38 @@
 package com.kingmoth.feature.account
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -27,6 +42,10 @@ import com.kingmoth.core.account.UsernameProblem
 import com.kingmoth.core.account.UsernameValidator
 import com.kingmoth.data.AuthRepository
 import com.kingmoth.data.remote.ApiResult
+import com.kingmoth.pixelui.audio.Sfx
+import com.kingmoth.pixelui.audio.withSound
+import com.kingmoth.pixelui.theme.FighterMascot
+import com.kingmoth.pixelui.theme.LocalBrand
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -153,40 +172,126 @@ fun AccountContent(
     onEvent: (AccountEvent) -> Unit,
 ) {
     val registering = state.mode == AccountMode.REGISTER
-    Column(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(
-            if (registering) "Create your KingMoth account" else "Sign in",
-            style = MaterialTheme.typography.headlineSmall,
-        )
-        OutlinedTextField(
-            value = state.username,
-            onValueChange = { onEvent(AccountEvent.Username(it)) },
-            label = { Text("Username") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth().testTag("username"),
-        )
-        OutlinedTextField(
-            value = state.password,
-            onValueChange = { onEvent(AccountEvent.Password(it)) },
-            label = { Text("Password") },
-            singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            modifier = Modifier.fillMaxWidth().testTag("password"),
-        )
-        state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("error")) }
-        Button(onClick = {
-            onEvent(AccountEvent.Submit)
-        }, enabled = !state.busy, modifier = Modifier.fillMaxWidth().testTag("submit")) {
-            if (state.busy) CircularProgressIndicator() else Text(if (registering) "Create account" else "Sign in")
-        }
-        TextButton(onClick = { onEvent(AccountEvent.ToggleMode) }) {
-            Text(if (registering) "I already have an account" else "Create a new account")
+    val brand = LocalBrand.current
+    Box(Modifier.fillMaxSize().background(brand.hero)) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .safeDrawingPadding()
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
+        ) {
+            FighterMascot(brand.mascot, contentDescription = null, modifier = Modifier.size(180.dp))
+            Text(
+                if (registering) "CLAIM YOUR NAME" else "WELCOME BACK",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Black,
+                color = brand.heroText,
+            )
+            Text(
+                if (registering) {
+                    "Your username is how rivals see you on the leaderboard."
+                } else {
+                    "Sign in to keep your Fighter and your rating."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = brand.heroText,
+                textAlign = TextAlign.Center,
+            )
+            Surface(
+                shape = MaterialTheme.shapes.large,
+                color = Color.Black.copy(alpha = PANEL_ALPHA),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    HeroField(state.username, { onEvent(AccountEvent.Username(it)) }, "Username", "username")
+                    HeroField(
+                        state.password,
+                        { onEvent(AccountEvent.Password(it)) },
+                        "Password",
+                        "password",
+                        secret = true,
+                    )
+                    state.error?.let {
+                        Text(
+                            it,
+                            color = brand.heroText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold,
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .background(brand.health.copy(alpha = ERROR_ALPHA), MaterialTheme.shapes.small)
+                                    .padding(10.dp)
+                                    .testTag("error"),
+                        )
+                    }
+                }
+            }
+            Button(
+                onClick = withSound(Sfx.UI_CONFIRM) { onEvent(AccountEvent.Submit) },
+                enabled = !state.busy,
+                shape = MaterialTheme.shapes.large,
+                modifier = Modifier.fillMaxWidth().height(60.dp).testTag("submit"),
+            ) {
+                if (state.busy) {
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(24.dp))
+                } else {
+                    Text(
+                        if (registering) "CREATE ACCOUNT" else "SIGN IN",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Black,
+                    )
+                }
+            }
+            TextButton(onClick = withSound(Sfx.UI_SELECT) { onEvent(AccountEvent.ToggleMode) }) {
+                Text(
+                    if (registering) "I already have an account" else "Create a new account",
+                    color = brand.heroText,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
         }
     }
 }
+
+/** A text field drawn for the hero background: light text and outline on the dark panel. */
+@Composable
+private fun HeroField(
+    value: String,
+    onChange: (String) -> Unit,
+    label: String,
+    tag: String,
+    secret: Boolean = false,
+) {
+    val brand = LocalBrand.current
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text(label) },
+        singleLine = true,
+        visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+        keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else KeyboardType.Text),
+        colors =
+            OutlinedTextFieldDefaults.colors(
+                focusedTextColor = brand.heroText,
+                unfocusedTextColor = brand.heroText,
+                focusedBorderColor = brand.energy,
+                unfocusedBorderColor = brand.heroText.copy(alpha = IDLE_ALPHA),
+                focusedLabelColor = brand.energy,
+                unfocusedLabelColor = brand.heroText,
+                cursorColor = brand.energy,
+            ),
+        modifier = Modifier.fillMaxWidth().testTag(tag),
+    )
+}
+
+private const val PANEL_ALPHA = 0.28f
+private const val IDLE_ALPHA = 0.5f
+private const val ERROR_ALPHA = 0.55f
 
 private const val OFFLINE_MESSAGE = "The KingMoth server could not be reached. Check your connection and try again."
