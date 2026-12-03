@@ -1,17 +1,10 @@
 package com.kingmoth.feature.modes
 
-import android.graphics.Bitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.kingmoth.core.combat.Side
+import com.kingmoth.core.combat.MatchOutcome
 import com.kingmoth.core.config.GameConfig
-import com.kingmoth.core.stats.ConversionResult
 import com.kingmoth.core.stats.FighterStats
-import com.kingmoth.core.stats.PoolInput
-import com.kingmoth.core.stats.StatConverter
-import com.kingmoth.data.LocalRepsRepository
-import com.kingmoth.data.StatsRepository
-import com.kingmoth.data.remote.ApiResult
 import com.kingmoth.pixelui.AssetLoadResult
 import com.kingmoth.pixelui.AssetLoader
 import com.kingmoth.pixelui.VersusArt
@@ -24,14 +17,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Named
-
-/** A roster Fighter on the selection screen. */
-data class RosterEntry(
-    val id: String,
-    val name: String,
-    val specialName: String,
-    val portrait: Bitmap,
-)
 
 /** The practice screen's state. */
 sealed interface PracticeUiState {
@@ -47,7 +32,7 @@ sealed interface PracticeUiState {
     /** Choosing both Fighters and the Arena. */
     data class Choose(
         val roster: List<RosterEntry>,
-        val arenas: List<String>,
+        val arenas: List<ArenaEntry>,
         val player: String,
         val opponent: String,
         val arena: String,
@@ -55,18 +40,15 @@ sealed interface PracticeUiState {
         val energy: Int,
     ) : PracticeUiState
 
-    /** The Match is running. [match] lives here so a rotation does not restart it. */
+    /**
+     * The Match is running, or is over when [outcome] is set. [match] lives here so a rotation does not restart
+     * it, and the ended Match stays on screen under the result. The player is side A, the computer side B.
+     */
     data class Fighting(
         val setup: PracticeSetup,
         val art: VersusArt,
         val match: PracticeMatch,
-    ) : PracticeUiState
-
-    /** The Match is over. */
-    data class Finished(
-        val won: Boolean,
-        val setup: PracticeSetup,
-        val art: VersusArt,
+        val outcome: MatchOutcome?,
     ) : PracticeUiState
 }
 
@@ -95,9 +77,9 @@ sealed interface PracticeEvent {
         val seed: Long,
     ) : PracticeEvent
 
-    /** The renderer reported the winner. */
+    /** The renderer reported how the Match ended. */
     data class Ended(
-        val winner: Side,
+        val outcome: MatchOutcome,
     ) : PracticeEvent
 
     /** Fight again with the same choices. */
@@ -118,16 +100,14 @@ class PracticeViewModel
     @Inject
     constructor(
         val config: GameConfig,
-        private val stats: StatsRepository,
-        private val localReps: LocalRepsRepository,
-        @Named("apiBaseUrl") baseUrl: String,
+        private val selection: SelectionLoader,
         private val assets: AssetLoader,
         @Named("art") private val io: CoroutineDispatcher,
     ) : ViewModel() {
         private val mutable = MutableStateFlow<PracticeUiState>(PracticeUiState.Loading)
 
         /** No server is configured, so the Fighter is built from this device's own workouts. */
-        val localPlay: Boolean = baseUrl.isBlank()
+        val localPlay: Boolean = selection.localPlay
 
         /** The current state. */
         val state: StateFlow<PracticeUiState> = mutable.asStateFlow()
@@ -145,11 +125,11 @@ class PracticeViewModel
                 is PracticeEvent.PickOpponent -> updateChoice { it.copy(opponent = event.id) }
                 is PracticeEvent.PickArena -> updateChoice { it.copy(arena = event.id) }
                 is PracticeEvent.Start -> (s as? PracticeUiState.Choose)?.let { start(it, event.seed) }
-                is PracticeEvent.Ended -> (s as? PracticeUiState.Fighting)?.let { finish(it, event.winner) }
+                is PracticeEvent.Ended -> (s as? PracticeUiState.Fighting)?.let { finish(it, event.outcome) }
                 is PracticeEvent.Rematch ->
-                    (s as? PracticeUiState.Finished)?.let {
+                    (s as? PracticeUiState.Fighting)?.takeIf { it.outcome != null }?.let {
                         val setup = it.setup.copy(seed = event.seed)
-                        mutable.value = PracticeUiState.Fighting(setup, it.art, PracticeMatch(config, setup))
+                        mutable.value = PracticeUiState.Fighting(setup, it.art, PracticeMatch(config, setup), null)
                     }
                 PracticeEvent.Back -> load()
             }
@@ -161,69 +141,29 @@ class PracticeViewModel
 
         private fun finish(
             fighting: PracticeUiState.Fighting,
-            winner: Side,
+            outcome: MatchOutcome,
         ) {
-            mutable.value = PracticeUiState.Finished(winner == Side.A, fighting.setup, fighting.art)
+            if (fighting.outcome == null) mutable.value = fighting.copy(outcome = outcome)
         }
 
         private fun load() {
             mutable.value = PracticeUiState.Loading
-            viewModelScope.launch { mutable.value = if (localPlay) localPool() else serverPool() }
-        }
-
-        /** Local play: the Fighter comes from the Camera_Verified Reps saved on this device, as in Modes 1 and 3. */
-        private suspend fun localPool(): PracticeUiState =
-            when (val derived = StatConverter.derive(PoolInput.Duel(localReps.counts()), config.conversion)) {
-                is ConversionResult.Ok -> choose(derived.derived.stats, derived.derived.energy)
-                is ConversionResult.Rejected ->
-                    PracticeUiState.Unavailable(
-                        derived.problems.joinToString { "${it.field}: ${it.reason}" },
-                        retry = false,
-                    )
+            viewModelScope.launch {
+                mutable.value =
+                    when (val loaded = selection.load()) {
+                        is Selection.Blocked -> PracticeUiState.Unavailable(loaded.message, loaded.retry)
+                        is Selection.Ready ->
+                            PracticeUiState.Choose(
+                                roster = loaded.roster,
+                                arenas = loaded.arenas,
+                                player = loaded.roster.first().id,
+                                opponent = loaded.roster.last().id,
+                                arena = loaded.arenas.first().id,
+                                stats = loaded.stats,
+                                energy = loaded.energy,
+                            )
+                    }
             }
-
-        /** With a server: the lifetime pool the server derived from the Workout_Ledger. */
-        private suspend fun serverPool(): PracticeUiState =
-            when (val pool = stats.lifetime()) {
-                is ApiResult.Ok -> {
-                    val p = pool.value
-                    choose(FighterStats(p.health, p.armor, p.attack, p.stamina), p.energy)
-                }
-                is ApiResult.Refused -> PracticeUiState.Unavailable(pool.error.message, retry = true)
-                ApiResult.SignedOut -> PracticeUiState.Unavailable("Sign in again to practice.", retry = false)
-                is ApiResult.Offline -> PracticeUiState.Unavailable("The server is unreachable.", retry = true)
-            }
-
-        private suspend fun choose(
-            fighterStats: FighterStats,
-            energy: Int,
-        ): PracticeUiState {
-            val withArt = withContext(io) { assets.withArt(config.fighters.fighters.map { it.id }) }
-            val roster = config.fighters.fighters.filter { it.id in withArt }
-            val arenas = withContext(io) { assets.arenaIds() }
-            val blocker =
-                when {
-                    !StatConverter.canEnter(fighterStats) -> NO_HEALTH
-                    arenas.isEmpty() -> "No Arena art is installed."
-                    roster.size < 2 -> "At least two Fighters need art to practice."
-                    else -> null
-                }
-            if (blocker != null) return PracticeUiState.Unavailable(blocker, retry = false)
-            val portraits = withContext(io) { assets.loadPortraits(roster.map { it.id }) }
-            return portraits.fold(
-                onSuccess = { images ->
-                    PracticeUiState.Choose(
-                        roster = roster.map { RosterEntry(it.id, it.name, it.special.name, images.getValue(it.id)) },
-                        arenas = arenas,
-                        player = roster.first().id,
-                        opponent = roster.last().id,
-                        arena = arenas.first(),
-                        stats = fighterStats,
-                        energy = energy,
-                    )
-                },
-                onFailure = { PracticeUiState.Unavailable("Fighter art failed to load: ${it.message}", retry = true) },
-            )
         }
 
         private fun start(
@@ -240,11 +180,7 @@ class PracticeViewModel
                 mutable.value =
                     when (loaded) {
                         is AssetLoadResult.Loaded ->
-                            PracticeUiState.Fighting(
-                                setup,
-                                loaded.art,
-                                PracticeMatch(config, setup),
-                            )
+                            PracticeUiState.Fighting(setup, loaded.art, PracticeMatch(config, setup), null)
                         is AssetLoadResult.Failed ->
                             PracticeUiState.Unavailable(
                                 "${loaded.asset} failed to load: ${loaded.reason}",
@@ -252,10 +188,5 @@ class PracticeViewModel
                             )
                     }
             }
-        }
-
-        private companion object {
-            const val NO_HEALTH =
-                "Your Fighter has no health yet. Do squats, lunges, jumping jacks or high knees to build it."
         }
     }
