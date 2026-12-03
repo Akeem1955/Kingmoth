@@ -18,23 +18,175 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * The app theme. It follows the phone's light or dark setting: dark is Atlas Ember (umber, burnt orange, cream,
- * with Atlas Vane as mascot) and light is Luna Moon (moon white, jade, violet, with Lunara as mascot).
+ * The app theme, worn as the player's chosen Fighter: Atlas Vane is Atlas Ember (umber, burnt orange, cream), Lunara
+ * is Luna Moon (moon white, jade, violet), Morrow Skullwing is Grave Bloom, Mapleflare is Maple Hearth and Cinder
+ * Cecropia is Cinder Ash. That Fighter is also the mascot. Before the player has chosen ([fighterId] null) the
+ * theme follows the phone: Atlas Ember when [dark], Luna Moon otherwise.
  */
 @Composable
 fun KingMothTheme(
+    fighterId: String?,
     dark: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit,
 ) {
-    val brand = if (dark) AtlasEmber.brand else LunaMoon.brand
-    CompositionLocalProvider(LocalBrand provides brand) {
+    val palette = themeOf(fighterId, dark)
+    CompositionLocalProvider(LocalBrand provides palette.brand) {
         MaterialTheme(
-            colorScheme = if (dark) AtlasEmber.colors else LunaMoon.colors,
+            colorScheme = palette.colors,
             typography = KingMothType,
             shapes = KingMothShapes,
             content = content,
         )
     }
+}
+
+/** True when [fighterId]'s theme is dark, so the system bars can use light icons. */
+fun isDarkTheme(
+    fighterId: String?,
+    systemDark: Boolean,
+): Boolean = themeOf(fighterId, systemDark).dark
+
+/** The roster Fighters that have a theme. */
+val themedFighters: Set<String> get() = PALETTES.keys
+
+/** The theme colors of [fighterId] for a swatch on a picker, or null when it has no theme. */
+fun themePreview(fighterId: String): List<Color>? =
+    PALETTES[fighterId]?.let { listOf(it.colors.primary, it.colors.secondary, it.colors.background) }
+
+private class Palette(
+    val colors: ColorScheme,
+    val brand: KingMothBrand,
+    val dark: Boolean,
+)
+
+// A stored Fighter that later leaves the roster falls back to the phone's setting, like a player who never chose.
+private fun themeOf(
+    fighterId: String?,
+    dark: Boolean,
+): Palette = fighterId?.let { PALETTES[it] } ?: if (dark) ATLAS_EMBER else LUNA_MOON
+
+private val ATLAS_EMBER by lazy { Palette(AtlasEmber.colors, AtlasEmber.brand, dark = true) }
+private val LUNA_MOON by lazy { Palette(LunaMoon.colors, LunaMoon.brand, dark = false) }
+
+private val PALETTES: Map<String, Palette> by lazy {
+    mapOf(
+        "atlas_vane" to ATLAS_EMBER,
+        "lunara" to LUNA_MOON,
+        "morrow_skullwing" to Palette(GraveBloom.colors, GraveBloom.brand, dark = true),
+        "mapleflare" to Palette(MapleHearth.colors, MapleHearth.brand, dark = false),
+        "cinder_cecropia" to Palette(CinderAsh.colors, CinderAsh.brand, dark = true),
+    )
+}
+
+/** Morrow Skullwing: midnight violet and bone, with a ghostly teal. */
+private object GraveBloom {
+    val colors: ColorScheme =
+        darkColorScheme(
+            primary = hex("B48CFF"),
+            onPrimary = hex("1C0B3A"),
+            primaryContainer = hex("3A2466"),
+            onPrimaryContainer = hex("E9DDFF"),
+            secondary = hex("6FE3D2"),
+            onSecondary = hex("00302A"),
+            secondaryContainer = hex("114A42"),
+            onSecondaryContainer = hex("C2F7EE"),
+            tertiary = hex("F2E8D5"),
+            onTertiary = hex("2B2416"),
+            background = hex("0C0A12"),
+            onBackground = hex("ECE6F5"),
+            surface = hex("13101C"),
+            onSurface = hex("ECE6F5"),
+            surfaceVariant = hex("241E33"),
+            onSurfaceVariant = hex("C9C0DA"),
+            surfaceContainer = hex("1A1626"),
+            surfaceContainerHigh = hex("241E33"),
+            outline = hex("5D5277"),
+            outlineVariant = hex("332B47"),
+        )
+    val brand =
+        KingMothBrand(
+            health = hex("FF6B8A"),
+            attack = hex("B48CFF"),
+            armor = hex("6FE3D2"),
+            energy = hex("F2D27A"),
+            hero = Brush.linearGradient(listOf(hex("3A2466"), hex("1E1436"), hex("0C0A12"))),
+            heroText = hex("F4EEFF"),
+            mascot = "morrow_skullwing",
+        )
+}
+
+/** Mapleflare: warm parchment with maple red and autumn gold. */
+private object MapleHearth {
+    val colors: ColorScheme =
+        lightColorScheme(
+            primary = hex("B83A22"),
+            onPrimary = hex("FFFFFF"),
+            primaryContainer = hex("FFDAD0"),
+            onPrimaryContainer = hex("3D0700"),
+            secondary = hex("A86A00"),
+            onSecondary = hex("FFFFFF"),
+            secondaryContainer = hex("FFE0A8"),
+            onSecondaryContainer = hex("2E1C00"),
+            tertiary = hex("4F7A3A"),
+            onTertiary = hex("FFFFFF"),
+            background = hex("FBF4EA"),
+            onBackground = hex("231A14"),
+            surface = hex("FFFAF4"),
+            onSurface = hex("231A14"),
+            surfaceVariant = hex("F1E4D4"),
+            onSurfaceVariant = hex("53443A"),
+            surfaceContainer = hex("F6EBDD"),
+            surfaceContainerHigh = hex("F0E3D2"),
+            outline = hex("BFA996"),
+            outlineVariant = hex("E2D2BF"),
+        )
+    val brand =
+        KingMothBrand(
+            health = hex("C8352E"),
+            attack = hex("B83A22"),
+            armor = hex("3E6FA8"),
+            energy = hex("A86A00"),
+            hero = Brush.linearGradient(listOf(hex("B83A22"), hex("C9622A"), hex("A86A00"))),
+            heroText = hex("FFFFFF"),
+            mascot = "mapleflare",
+        )
+}
+
+/** Cinder Cecropia: charcoal and ash with flame red and a cooling teal. */
+private object CinderAsh {
+    val colors: ColorScheme =
+        darkColorScheme(
+            primary = hex("FF5A3C"),
+            onPrimary = hex("2A0700"),
+            primaryContainer = hex("5C1A0E"),
+            onPrimaryContainer = hex("FFD9CF"),
+            secondary = hex("4FC9C0"),
+            onSecondary = hex("00302C"),
+            secondaryContainer = hex("12443F"),
+            onSecondaryContainer = hex("BFF3EE"),
+            tertiary = hex("FFB547"),
+            onTertiary = hex("2C1A00"),
+            background = hex("0F0F11"),
+            onBackground = hex("EDE8E4"),
+            surface = hex("16161A"),
+            onSurface = hex("EDE8E4"),
+            surfaceVariant = hex("26252B"),
+            onSurfaceVariant = hex("CBC4BF"),
+            surfaceContainer = hex("1D1C21"),
+            surfaceContainerHigh = hex("26252B"),
+            outline = hex("5F5A57"),
+            outlineVariant = hex("35333A"),
+        )
+    val brand =
+        KingMothBrand(
+            health = hex("FF5E6C"),
+            attack = hex("FF5A3C"),
+            armor = hex("4FC9C0"),
+            energy = hex("FFB547"),
+            hero = Brush.linearGradient(listOf(hex("5C1A0E"), hex("2B1410"), hex("0F0F11"))),
+            heroText = hex("FFF0EA"),
+            mascot = "cinder_cecropia",
+        )
 }
 
 private object AtlasEmber {

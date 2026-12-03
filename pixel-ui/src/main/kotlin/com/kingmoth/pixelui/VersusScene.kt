@@ -7,6 +7,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import com.kingmoth.core.combat.AttackKind
+import com.kingmoth.core.combat.MatchOutcome
 import com.kingmoth.core.combat.Side
 import com.kingmoth.core.config.FightersConfig
 import com.kingmoth.core.config.SpecialEffect
@@ -43,26 +44,35 @@ class VersusScene(
     private val src = Rect()
     private val dst = RectF()
     private var hud = HdHud(0f, 0f)
+    private val shots = ShotRenderer(unit, FLOOR_Y - CELL_FEET_Y)
 
     /** Moves the animations on to [frame]. Call once per tick. */
     fun advance(frame: VersusFrame) {
         val chosen =
             listOf(Side.A to frame.left, Side.B to frame.right).associate { (side, view) ->
-                val won = frame.winner == side || frame.roundWinner == side
+                val won = frame.outcome == MatchOutcome.Won(side) || frame.roundWinner == side
                 side to
                     poses
                         .getValue(
                             side,
                         ).next(view, won, frame.tick) {
+                            // 0 frames for a fluid-movement strip this Fighter's art does not have.
                             art.fighters
                                 .getValue(view.fighterId)
-                                .strips
-                                .getValue(it)
-                                .frames
+                                .strips[it]
+                                ?.frames ?: 0
                         }
             }
+        shots.advance(current?.first, frame) { view -> projectileOf(view)?.second }
         previous = current?.first
         current = frame to chosen
+    }
+
+    /** The effect strip and reach of [view]'s special when it is a projectile, or null. */
+    private fun projectileOf(view: FighterView): Pair<Strip, Int>? {
+        val special = fighters.byId.getValue(view.fighterId).special
+        val strip = art.fighters.getValue(view.fighterId).effect
+        return if (special.effect is SpecialEffect.Projectile && strip != null) strip to special.action.reach else null
     }
 
     /**
@@ -87,6 +97,7 @@ class VersusScene(
             effect(canvas, view, at)
             if (view.insufficientEnergy) noEnergy(canvas, at)
         }
+        shots.draw(canvas, previous, frame, alpha, ::projectileOf, ::cell)
         canvas.restore()
         if (hud.width != width.toFloat() ||
             hud.height != height.toFloat()
@@ -135,20 +146,13 @@ class VersusScene(
         val attack = view.attack ?: return
         val strip = art.fighters.getValue(view.fighterId).effect
         if (attack.kind != AttackKind.COMBO || strip == null || attack.elapsed < attack.startupTicks) return
-        val special = fighters.byId.getValue(view.fighterId).special
+        // A projectile is drawn where it actually flies, by the shot renderer.
+        if (projectileOf(view) != null) return
         val span = (attack.totalTicks - attack.startupTicks).coerceAtLeast(1)
         val progress = attack.elapsed - attack.startupTicks
         val frame = (progress * strip.frames / span).coerceIn(0, strip.frames - 1)
         val dir = if (view.facingRight) 1 else -1
-        val travel =
-            if (special.effect ==
-                SpecialEffect.Projectile
-            ) {
-                special.action.reach * unit * progress / span
-            } else {
-                0f
-            }
-        val centerX = at.x * unit + dir * (EFFECT_OFFSET + travel)
+        val centerX = at.x * unit + dir * EFFECT_OFFSET
         val top = FLOOR_Y - CELL_FEET_Y - at.y * unit
         cell(canvas, strip, frame, PointF(centerX - strip.cellWidth / 2f, top), mirrored = !view.facingRight)
     }
@@ -200,13 +204,15 @@ class VersusScene(
         banner(canvas, frame)
     }
 
-    /** "K.O." or "TIME" across the middle of the screen while a round break is on. */
+    /**
+     * "K.O." or "TIME" across the middle of the screen during a round break and after a won Match, or "DRAW" after
+     * a drawn Match.
+     */
     private fun banner(
         canvas: Canvas,
         frame: VersusFrame,
     ) {
-        if (!frame.roundOver && frame.winner == null) return
-        val label = if (frame.left.health == 0 || frame.right.health == 0) "K.O." else "TIME"
+        val label = bannerLabel(frame) ?: return
         text.textAlign = Paint.Align.CENTER
         text.textSize = hud.banner
         text.color = HUD_SHADOW
@@ -295,6 +301,16 @@ private fun blended(
 }
 
 private const val SNAP_UNITS = 20
+
+/** The banner text for [frame], or null while a round is being fought. */
+private fun bannerLabel(frame: VersusFrame): String? {
+    val roundEnd = if (frame.left.health == 0 || frame.right.health == 0) "K.O." else "TIME"
+    return when (frame.outcome) {
+        MatchOutcome.Draw -> "DRAW"
+        is MatchOutcome.Won -> roundEnd
+        null -> roundEnd.takeIf { frame.roundOver }
+    }
+}
 
 /** HUD geometry in screen pixels for a [width] by [height] screen, all proportional to the height. */
 private class HdHud(

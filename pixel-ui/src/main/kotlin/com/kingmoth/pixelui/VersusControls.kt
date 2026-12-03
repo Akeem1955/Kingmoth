@@ -3,6 +3,7 @@ package com.kingmoth.pixelui
 import android.graphics.Canvas
 import android.view.MotionEvent
 import com.kingmoth.core.combat.Action
+import com.kingmoth.core.combat.DashGesture
 import com.kingmoth.core.combat.InputMapping
 import com.kingmoth.core.combat.Press
 import com.kingmoth.core.config.ControlAction
@@ -11,8 +12,12 @@ import kotlin.math.hypot
 
 /**
  * The Versus_Style touch overlay, styled as a DualSense pad: an analog stick on the left half (move, jump,
- * crouch) and the four face buttons on the right: □ punch, ✕ kick, △ special and ○ block. Every touch goes through
- * [InputMapping], so touch and keys perform identically (Requirement 6.12).
+ * crouch) and the four face buttons on the right: □ punch, ✕ kick, △ special and ○ block. Every touch and every
+ * keyboard key goes through [InputMapping], so touch and keys perform identically (Requirement 6.12), and every
+ * move press from either goes through [InputMapping.movePress], so a double press dashes the same way.
+ *
+ * Not thread-safe by design: the view calls every method on the main thread, where touch and key events arrive
+ * and where the Choreographer frame callback that calls [drain] runs.
  */
 class VersusControls(
     private val mapping: InputMapping,
@@ -22,7 +27,11 @@ class VersusControls(
     private var stickHeld: Set<ControlAction> = emptySet()
     private var buttons: List<FaceButton> = emptyList()
     private val pointers = mutableMapOf<Int, ControlAction>()
+    private val keysHeld = mutableMapOf<String, ControlAction>()
     private val presses = mutableListOf<Pair<ControlAction, Press>>()
+    private val dashes = mutableListOf<Action.Dash>()
+    private var gesture = DashGesture.NONE
+    private var tick = 0L
     private var width = 0
 
     /** Places the controls for a view of [width] by [height]. [image] is unused space-wise: controls float on top. */
@@ -68,15 +77,53 @@ class VersusControls(
     }
 
     /**
-     * This tick's actions: every press and release since the last tick, then the held controls again. Moves,
-     * block and crouch repeat every tick while held, so holding one takes effect as soon as the Fighter can.
+     * A key from a connected keyboard, by its Android name without the `KEYCODE_` prefix, such as "DPAD_LEFT".
+     * Mapped keys act exactly like the touch control they map to. Returns true when the key is mapped and so
+     * consumed. An auto-repeated DOWN ([repeat]) is consumed but ignored, so a held key never counts as a double
+     * press.
+     */
+    fun onKey(
+        keyName: String,
+        press: Press,
+        repeat: Boolean,
+    ): Boolean {
+        val control = mapping.keyboardControl(keyName) ?: return false
+        when (press) {
+            Press.DOWN ->
+                if (!repeat) {
+                    keysHeld[keyName] = control
+                    pressed(control)
+                }
+            Press.UP -> if (keysHeld.remove(keyName) != null) presses += control to Press.UP
+        }
+        return true
+    }
+
+    /**
+     * Releases every held key. The view calls this when it loses focus, because it will not receive the UP events
+     * of keys still held then, and those keys would otherwise keep walking or blocking.
+     */
+    fun releaseKeys() {
+        keysHeld.values.forEach { presses += it to Press.UP }
+        keysHeld.clear()
+    }
+
+    /**
+     * This tick's actions: every press and release since the last tick, then any dash a double move press
+     * completed, then the held controls again. Moves, block and crouch repeat every tick while held, so holding one
+     * takes effect as soon as the Fighter can, and a dash the engine refuses still walks.
      */
     fun drain(): List<Action> {
-        val held = (stickHeld + pointers.values).filter { it in REPEATED }.toSet()
+        val held = (stickHeld + pointers.values + keysHeld.values).filter { it in REPEATED }.toSet()
         val events = presses.filterNot { (c, p) -> c in MOVES || (c in REPEATED && p == Press.DOWN) }
+        val actions =
+            events.mapNotNull { (c, p) -> mapping.toAction(c, p) } +
+                dashes +
+                held.mapNotNull { mapping.toAction(it, Press.DOWN) }
         presses.clear()
-        return events.mapNotNull { (c, p) -> mapping.toAction(c, p) } +
-            held.mapNotNull { mapping.toAction(it, Press.DOWN) }
+        dashes.clear()
+        tick++
+        return actions
     }
 
     /** Draws the controls over the whole view. */
@@ -95,7 +142,7 @@ class VersusControls(
         return when {
             button != null -> {
                 pointers[id] = button.control
-                presses += button.control to Press.DOWN
+                pressed(button.control)
                 true
             }
             x < width / 2f && stick.pointer == null -> {
@@ -115,14 +162,28 @@ class VersusControls(
         presses += control to Press.UP
     }
 
-    /** Turns stick direction changes into presses and releases. Returns true when jump or crouch began. */
+    /**
+     * Turns stick direction changes into presses and releases. Returns true when jump or crouch began. A sideways
+     * push past the move threshold, from the center or from the other side, is a new move press; holding it is not.
+     */
     private fun syncStick(): Boolean {
         val now = stick.held()
-        (now - stickHeld).forEach { presses += it to Press.DOWN }
+        (now - stickHeld).forEach(::pressed)
         (stickHeld - now).forEach { presses += it to Press.UP }
         val began = (now - stickHeld).any { it == ControlAction.JUMP || it == ControlAction.CROUCH }
         stickHeld = now
         return began
+    }
+
+    /**
+     * Records a DOWN press of [control] and runs it through the dash gesture, stamped with the coming tick. A
+     * completed double press queues its dash for the next [drain].
+     */
+    private fun pressed(control: ControlAction) {
+        presses += control to Press.DOWN
+        val (next, dash) = mapping.movePress(gesture, control, tick)
+        gesture = next
+        dash?.let(dashes::add)
     }
 
     private companion object {

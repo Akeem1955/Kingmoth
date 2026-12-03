@@ -4,8 +4,9 @@ import com.kingmoth.core.config.ControlAction
 import kotlin.math.hypot
 
 /**
- * A floating analog stick. The base appears where the thumb lands; pushing sideways moves, pushing up jumps and
- * pulling down crouches. Positions are screen pixels; [radius] is how far the knob travels.
+ * A floating analog stick. The base appears where the thumb lands; pushing sideways moves, pushing up jumps,
+ * pushing up-left or up-right jumps diagonally and pulling down crouches. Positions are screen pixels; [radius] is
+ * how far the knob travels.
  */
 class AnalogStick {
     /** The resting center, shown while no thumb is on the stick. */
@@ -81,12 +82,14 @@ class AnalogStick {
         if (pointer == null || radius == 0f) return emptySet()
         val x = (knobX - baseX) / radius
         val y = (knobY - baseY) / radius
-        // Up and down must also outweigh the sideways push, so walking at an angle never jumps or crouches.
+        // Crouch must outweigh the sideways push, so walking at a downward angle never crouches. Jump accepts the
+        // up diagonals, which hold a move too and so give a diagonal jump, but not a shallow walking angle.
         val vertical = kotlin.math.abs(y) > kotlin.math.abs(x) * VERTICAL_DOMINANCE
+        val upward = -y > kotlin.math.abs(x) * DIAGONAL_DOMINANCE
         return buildSet {
             if (x < -MOVE_THRESHOLD) add(ControlAction.MOVE_LEFT)
             if (x > MOVE_THRESHOLD) add(ControlAction.MOVE_RIGHT)
-            if (vertical && y < -VERTICAL_THRESHOLD) add(ControlAction.JUMP)
+            if (upward && y < -JUMP_THRESHOLD) add(ControlAction.JUMP)
             if (vertical && y > VERTICAL_THRESHOLD) add(ControlAction.CROUCH)
         }
     }
@@ -103,5 +106,9 @@ class AnalogStick {
         const val MOVE_THRESHOLD = 0.3f
         const val VERTICAL_THRESHOLD = 0.6f
         const val VERTICAL_DOMINANCE = 0.75f
+
+        // About 30 degrees above horizontal, so a full up-right or up-left push (45 degrees) jumps diagonally.
+        const val DIAGONAL_DOMINANCE = 0.58f
+        const val JUMP_THRESHOLD = 0.5f
     }
 }

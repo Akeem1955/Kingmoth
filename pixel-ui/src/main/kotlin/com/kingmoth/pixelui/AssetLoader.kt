@@ -86,10 +86,33 @@ class AssetLoader(
             fighterIds.associateWith { image(portraitPath(it), PORTRAIT_SIZE, PORTRAIT_SIZE) }
         }
 
+    /**
+     * A small preview of every Arena in [arenaIds], decoded at 1/[PREVIEW_SAMPLE] size so a selection screen holds
+     * all of them without loading full HD art.
+     */
+    fun loadArenaPreviews(arenaIds: List<String>): Result<Map<String, Bitmap>> =
+        runCatching {
+            val small = BitmapFactory.Options().apply { inSampleSize = PREVIEW_SAMPLE }
+            arenaIds.associateWith { id ->
+                val path = "arenas/arena_$id.png"
+                try {
+                    assets.open(path).use { BitmapFactory.decodeStream(it, null, small) }
+                        ?: throw AssetException(path, "not a readable image")
+                } catch (e: IOException) {
+                    throw AssetException(path, e.message ?: "cannot be opened", e)
+                }
+            }
+        }
+
     private fun fighter(id: String): FighterArt {
         val dir = "fighters/$id"
-        val strips = Anim.entries.associateWith { strip("$dir/fighter_${id}_${it.file}.png", FIGHTER_CELL) }
-        val effectName = assets.list(dir).orEmpty().firstOrNull { it.startsWith("effect_") }
+        val files = assets.list(dir).orEmpty().toSet()
+        // A required strip that is missing fails the load; a fluid-movement strip is loaded only when shipped.
+        val strips =
+            Anim.entries
+                .filter { it.required || "fighter_${id}_${it.file}.png" in files }
+                .associateWith { strip("$dir/fighter_${id}_${it.file}.png", FIGHTER_CELL) }
+        val effectName = files.firstOrNull { it.startsWith("effect_") }
         val effect = effectName?.let { strip("$dir/$it", EFFECT_CELL) }
         return FighterArt(id, strips, image(portraitPath(id), PORTRAIT_SIZE, PORTRAIT_SIZE), effect)
     }
@@ -142,5 +165,6 @@ class AssetLoader(
         const val FIGHTER_CELL = 512
         const val EFFECT_CELL = 640
         const val PORTRAIT_SIZE = 256
+        const val PREVIEW_SAMPLE = 8
     }
 }

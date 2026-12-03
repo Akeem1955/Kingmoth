@@ -4,6 +4,7 @@ import com.kingmoth.core.combat.AttackKind
 import com.kingmoth.core.combat.CombatEngine
 import com.kingmoth.core.combat.Dir
 import com.kingmoth.core.combat.FighterState
+import com.kingmoth.core.combat.MatchOutcome
 import com.kingmoth.core.combat.MatchPhase
 import com.kingmoth.core.combat.MatchState
 import com.kingmoth.core.combat.Side
@@ -32,11 +33,17 @@ data class FighterView(
     val height: Int,
     val airTick: Int?,
     val insufficientEnergy: Boolean,
+    val dashing: Boolean,
+    /** Where this Fighter's projectile is on the Arena floor while it flies, or null. */
+    val projectileX: Int?,
+    /** How far that projectile has flown, for its animation frame. */
+    val projectileTravelled: Int,
 )
 
 /**
- * Everything the Versus_Style screen draws for one tick. [roundOver] is true during the pause after a round, with
- * [roundWinner] the side that took it (null for a tie); [winner] is set once the Match is over.
+ * Everything the Versus_Style screen draws for one tick. [roundOver] is true during the pause after a round, and
+ * [roundWinner] is the side that won the round that just ended (null for a tie or while a round is on); [outcome]
+ * is set once the Match is over. Each Fighter's `energy` is its round energy.
  */
 data class VersusFrame(
     val tick: Long,
@@ -47,7 +54,7 @@ data class VersusFrame(
     val right: FighterView,
     val leftRoundWins: Int,
     val rightRoundWins: Int,
-    val winner: Side?,
+    val outcome: MatchOutcome?,
     val roundOver: Boolean,
     val roundWinner: Side?,
 ) {
@@ -67,14 +74,10 @@ data class VersusFrame(
                 right = view(state.b, engine, table),
                 leftRoundWins = state.roundWinsA,
                 rightRoundWins = state.roundWinsB,
-                winner = state.result?.winner?.takeIf { state.phase == MatchPhase.MATCH_END },
+                outcome = state.result?.outcome?.takeIf { state.phase == MatchPhase.MATCH_END },
                 roundOver = state.phase == MatchPhase.ROUND_BREAK,
-                roundWinner =
-                    when {
-                        state.phase != MatchPhase.ROUND_BREAK || state.a.health == state.b.health -> null
-                        state.a.health > state.b.health -> Side.A
-                        else -> Side.B
-                    },
+                // The engine's award, not a health comparison, so a round decided by the last hit shows its winner.
+                roundWinner = state.roundWinner,
             )
 
         private fun view(
@@ -105,6 +108,9 @@ data class VersusFrame(
                 height = f.height(table),
                 airTick = f.airTick,
                 insufficientEnergy = f.indicatorTicks > 0,
+                dashing = f.dash != null,
+                projectileX = f.projectile?.x,
+                projectileTravelled = f.projectile?.travelled ?: 0,
             )
     }
 }
