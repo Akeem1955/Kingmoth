@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 3,
   "fighters": [
     {
       "id": "atlas_vane",
@@ -26,19 +26,19 @@
       "name": "Morrow Skullwing",
       "special": {
         "name": "Death Mark",
-        "action": { "energyCost": 8, "damage": 20, "reach": 50, "startupTicks": 10, "activeTicks": 4, "recoveryTicks": 12 },
+        "action": { "energyCost": 4, "damage": 28, "reach": 200, "startupTicks": 9, "activeTicks": 6, "recoveryTicks": 18 },
         "hitLevel": "mid",
-        "effect": { "type": "counter" }
+        "effect": { "type": "projectile", "pxPerTick": 12 }
       }
     },
     {
       "id": "mapleflare",
       "name": "Mapleflare",
       "special": {
-        "name": "Maple Mend",
-        "action": { "energyCost": 10, "damage": 10, "reach": 52, "startupTicks": 8, "activeTicks": 4, "recoveryTicks": 14 },
+        "name": "Maple Tempest",
+        "action": { "energyCost": 4, "damage": 26, "reach": 210, "startupTicks": 10, "activeTicks": 7, "recoveryTicks": 18 },
         "hitLevel": "mid",
-        "effect": { "type": "heal", "health": 20 }
+        "effect": { "type": "projectile", "pxPerTick": 11 }
       }
     },
     {
@@ -48,7 +48,7 @@
         "name": "Cecropia Burst",
         "action": { "energyCost": 10, "damage": 16, "reach": 128, "startupTicks": 10, "activeTicks": 6, "recoveryTicks": 14 },
         "hitLevel": "mid",
-        "effect": { "type": "projectile" }
+        "effect": { "type": "projectile", "pxPerTick": 10 }
       }
     }
   ]

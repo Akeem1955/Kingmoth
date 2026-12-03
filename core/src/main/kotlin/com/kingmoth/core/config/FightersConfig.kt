@@ -32,10 +32,16 @@ public sealed interface SpecialEffect {
         val health: Int,
     ) : SpecialEffect
 
-    /** A projectile. It hits like any attack within the special's reach; the renderer draws it travelling there. */
+    /**
+     * A projectile launched on the special's first active tick. It flies [pxPerTick] along the floor, hits the
+     * opponent when it reaches them (unless their stance dodges its hit level), and vanishes on the hit or after the
+     * special's reach.
+     */
     @Serializable
     @SerialName("projectile")
-    public data object Projectile : SpecialEffect
+    public data class Projectile(
+        val pxPerTick: Int,
+    ) : SpecialEffect
 }
 
 /** A Fighter's unique special move. It replaces the combo for that Fighter in a Match. */
@@ -89,7 +95,7 @@ public data class FightersConfig(
                 is SpecialEffect.Dash -> p.positive(e.pxPerTick.toLong(), "$field.effect.pxPerTick")
                 is SpecialEffect.Heal -> p.positive(e.health.toLong(), "$field.effect.health")
                 SpecialEffect.Counter -> p.positive(a.startupTicks.toLong(), "$field.action.startupTicks")
-                SpecialEffect.Projectile -> Unit
+                is SpecialEffect.Projectile -> p.positive(e.pxPerTick.toLong(), "$field.effect.pxPerTick")
             }
         }
         return p.all

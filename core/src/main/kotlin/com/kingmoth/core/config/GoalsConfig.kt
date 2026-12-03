@@ -28,11 +28,15 @@ public enum class GoalKind {
     FAT_G,
 }
 
-/** The allowed range of one goal. */
+/**
+ * The allowed range of one goal, and the [suggested] value first-run setup starts the player at. The suggestion
+ * lies inside the range.
+ */
 @Serializable
 public data class GoalRange(
     val min: Long,
     val max: Long,
+    val suggested: Long,
 )
 
 /** The goal ranges (`goals.json`). */
@@ -52,6 +56,7 @@ public data class GoalsConfig(
             } else {
                 p.nonNegative(range.min, "$field.min")
                 p.check(range.max >= range.min, "$field.max") { "must be at least min" }
+                p.check(range.suggested in range.min..range.max, "$field.suggested") { "must be between min and max" }
             }
         }
         return p.all

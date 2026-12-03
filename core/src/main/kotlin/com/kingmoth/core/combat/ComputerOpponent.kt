@@ -2,133 +2,99 @@ package com.kingmoth.core.combat
 
 import com.kingmoth.core.config.CombatTable
 import com.kingmoth.core.config.FightersConfig
-import com.kingmoth.core.config.HitLevel
 import com.kingmoth.core.config.OpponentConfig
 
-/** The computer opponent's inputs for one tick and the advanced random generator. */
+/** The computer opponent's inputs for one tick, the advanced random generator and what it now remembers. */
 public data class OpponentMove(
     val actions: List<Action>,
     val rng: SplitMix64,
+    val memory: OpponentMemory = OpponentMemory(),
 )
 
 /**
- * A computer-controlled Fighter for practice Matches. It reads only the public Match state, reacts to an attack
- * after [OpponentConfig.reactionTicks], and spends energy under the same rules as a player. It is deterministic:
- * the same state and generator always give the same move.
+ * A computer-controlled Fighter for practice Matches. It reads only the public Match state and answers in priority
+ * order, the way a person fights:
+ *
+ * 1. A projectile flying at it: jump over it when the timing works, otherwise block.
+ * 2. Defense: once an incoming attack has been visible for its reaction time, which varies for every attack, it
+ *    answers correctly: crouch under a high hit, jump a low special, dash away from a special, otherwise block.
+ * 3. Punish: during the recovery of an attack that missed or was blocked, it hits back with its strongest attack that
+ *    starts in time.
+ * 4. Anti-air: it hits a jumping player on the way down, and blocks a jump that crosses over it.
+ * 5. Neutral game: a lookahead search with the real Combat_Engine against the player's predicted habits
+ *    ([OpponentMemory] learns them during the Match), tilted by its mood and with the occasional human mistake.
+ *
+ * It spends energy under the same rules as a player. It is deterministic: the same state, generator and memory
+ * always give the same move.
  */
 public class ComputerOpponent(
-    private val table: CombatTable,
+    table: CombatTable,
     fighters: FightersConfig,
     private val config: OpponentConfig,
 ) {
-    private val moves = MoveTable(table, fighters.byId)
+    private val tactics =
+        OpponentTactics(table, MoveTable(table, fighters.byId), config, OpponentPlanner(table, fighters, config))
 
-    /** The inputs [side] sends this tick. */
+    /** The inputs [side] sends this tick, given what it remembers from earlier ticks of this Match. */
     public fun decide(
         state: MatchState,
         side: Side,
         rng: SplitMix64,
+        memory: OpponentMemory = OpponentMemory(),
     ): OpponentMove {
-        if (state.phase == MatchPhase.MATCH_END) return OpponentMove(emptyList(), rng)
+        val idle = state.phase == MatchPhase.MATCH_END || state.phase == MatchPhase.ROUND_BREAK
+        if (idle) return OpponentMove(emptyList(), rng, memory)
         val me = state.fighter(side)
         val them = state.fighter(side.opponent)
-        val threat = threatLevel(them, me)
-        return if (threat != null) defend(me, threat, rng) else engage(state, me, them, rng)
+        val band = band(kotlin.math.abs(them.x - me.x))
+        // Every new attack gets its own reaction time, so the computer does not react with machine regularity.
+        val (delay, afterDelay) = reaction(memory, them, rng)
+        val seen = memory.observe(them, me.x, band, config.idleAfterTicks).copy(reactionDelay = delay)
+        val situation =
+            Situation(
+                me,
+                them,
+                state.tick,
+                sinceAttack = seen.lastAttackTick?.let { state.tick - it } ?: Long.MAX_VALUE,
+                sinceSpecial = seen.lastSpecialTick?.let { state.tick - it } ?: Long.MAX_VALUE,
+                reaction = delay,
+                band = band,
+                state = state,
+                side = side,
+            )
+        val plan = tactics.plan(situation, seen, afterDelay)
+        val planned = plan.intent?.let { seen.copy(plan = it, planTick = state.tick) } ?: seen
+        return OpponentMove(released(me, plan.actions) + plan.actions, plan.rng, planned.acted(plan.actions, state.tick))
     }
 
-    /** The hit level of an attack that is about to land on [me], once the reaction delay has passed. */
-    private fun threatLevel(
-        them: FighterState,
-        me: FighterState,
-    ): HitLevel? {
-        val phase = them.action ?: return null
-        val def = moves.def(them, phase.kind)
-        val seen = phase.elapsed >= config.reactionTicks
-        val pending = phase.elapsed < def.startupTicks + def.activeTicks && !phase.connected
-        val near = kotlin.math.abs(them.x - me.x) <= def.reach + table.moveSpeedPerTick
-        return moves.hitLevel(them, phase.kind).takeIf { seen && pending && near }
-    }
-
-    private fun defend(
-        me: FighterState,
-        level: HitLevel,
-        rng: SplitMix64,
-    ): OpponentMove {
-        val busy = me.blocking || me.crouching || me.airTick != null || me.action != null
-        if (busy) return OpponentMove(emptyList(), rng)
-        val (defends, next) = roll(config.defendChancePct, rng)
-        val canBlock = me.energy >= table.block.energyCost && me.energy > 0
-        val action =
-            when {
-                !defends -> null
-                level == HitLevel.HIGH -> Action.CrouchStart
-                level == HitLevel.LOW -> Action.Jump
-                canBlock -> Action.BlockStart
-                else -> Action.Jump
-            }
-        return OpponentMove(listOfNotNull(action), next)
-    }
-
-    private fun engage(
-        state: MatchState,
-        me: FighterState,
+    private fun reaction(
+        memory: OpponentMemory,
         them: FighterState,
         rng: SplitMix64,
-    ): OpponentMove {
-        val release = listOfNotNull(Action.BlockEnd.takeIf { me.blocking }, Action.CrouchEnd.takeIf { me.crouching })
-        val gap = kotlin.math.abs(them.x - me.x)
-        val toward = if (them.x >= me.x) Dir.RIGHT else Dir.LEFT
-        // Only close in once clearly too far, so the Fighter does not twitch back and forth at the boundary.
-        val approach = listOfNotNull(Action.Move(toward).takeIf { gap > config.preferredGap + config.approachSlack })
-        val free = me.action == null && me.airTick == null
-        if (!free || state.tick % config.decisionIntervalTicks != 0L) return OpponentMove(release + approach, rng)
-        val (attack, afterAttack) = chooseAttack(me, gap, rng)
-        val (jumps, afterJump) = roll(config.jumpChancePct, afterAttack)
-        val (retreats, afterRetreat) = roll(config.retreatChancePct, afterJump)
-        val away = if (toward == Dir.RIGHT) Dir.LEFT else Dir.RIGHT
-        val actions =
-            when {
-                attack != null -> listOf(Action.Attack(attack))
-                retreats && gap < config.preferredGap -> listOfNotNull(Action.Jump.takeIf { jumps }, Action.Move(away))
-                else -> listOfNotNull(Action.Jump.takeIf { jumps }) + approach
-            }
-        return OpponentMove(release + actions, afterRetreat)
+    ): Pair<Int, SplitMix64> {
+        val attack = them.action
+        val before = memory.lastSeen?.action
+        val fresh = attack != null && (before == null || attack.elapsed < before.elapsed)
+        if (!fresh) return memory.reactionDelay to rng
+        val (jitter, next) = rng.nextInt(config.reactionJitterTicks + 1)
+        return config.reactionTicks + jitter to next
     }
 
-    /** An affordable attack that reaches the opponent, or null when the roll says wait. */
-    private fun chooseAttack(
-        me: FighterState,
-        gap: Int,
-        rng: SplitMix64,
-    ): Pair<AttackKind?, SplitMix64> {
-        val usable =
-            AttackKind.entries.filter { kind ->
-                val def = moves.def(me, kind)
-                def.reach >= gap && me.energy >= def.energyCost && me.energy > 0
-            }
-        val (attacks, afterAttack) = roll(config.attackChancePct, rng)
-        val (special, afterSpecial) = roll(config.specialChancePct, afterAttack)
-        val (kick, afterKick) = roll(config.kickChancePct, afterSpecial)
-        val choice =
-            when {
-                usable.isEmpty() || !attacks -> null
-                special && AttackKind.COMBO in usable -> AttackKind.COMBO
-                kick && AttackKind.KICK in usable -> AttackKind.KICK
-                AttackKind.PUNCH in usable -> AttackKind.PUNCH
-                else -> usable.first()
-            }
-        return choice to afterKick
-    }
-
-    private fun roll(
-        pct: Int,
-        rng: SplitMix64,
-    ): Pair<Boolean, SplitMix64> {
-        val (value, next) = rng.nextInt(PERCENT)
-        return (value < pct) to next
-    }
-
-    private companion object {
-        const val PERCENT = 100
-    }
+    /** The distance band of [gap]: 0 close, 1 mid, 2 far, around the preferred spacing. */
+    private fun band(gap: Int): Int =
+        when {
+            gap <= config.preferredGap + config.approachSlack -> 0
+            gap <= (config.preferredGap + config.approachSlack) * 2 -> 1
+            else -> OpponentMemory.BANDS - 1
+        }
 }
+
+/** Lowers a held guard or stands up when this tick's plan does not keep it. */
+private fun released(
+    me: FighterState,
+    actions: List<Action>,
+): List<Action> =
+    listOfNotNull(
+        Action.BlockEnd.takeIf { me.blocking && Action.BlockStart !in actions },
+        Action.CrouchEnd.takeIf { me.crouching && Action.CrouchStart !in actions },
+    )

@@ -40,6 +40,13 @@ internal class MoveTable(
         return phase.elapsed < def(fighter, phase.kind).startupTicks
     }
 
+    /** True while [fighter]'s current attack is past its active ticks, in recovery. */
+    fun inRecovery(fighter: FighterState): Boolean {
+        val phase = fighter.action ?: return false
+        val def = def(fighter, phase.kind)
+        return phase.elapsed >= def.startupTicks + def.activeTicks
+    }
+
     /** True on the first active tick of [fighter]'s current attack. */
     fun firstActiveTick(fighter: FighterState): Boolean {
         val phase = fighter.action ?: return false

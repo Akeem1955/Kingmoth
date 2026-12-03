@@ -2,6 +2,7 @@ package com.kingmoth.core.combat
 
 import com.kingmoth.core.config.ActionDef
 import com.kingmoth.core.config.CombatTable
+import com.kingmoth.core.config.DashDef
 
 /** The two sides of a Match. */
 public enum class Side {
@@ -49,7 +50,10 @@ public sealed interface Action {
         val kind: AttackKind,
     ) : Action
 
-    /** Raise the block. Costs energy once. */
+    /**
+     * Raise the block, once, for the block's energy cost. Works on the floor, in the air, while crouching, during a
+     * dash (ending it) and in an attack's recovery (cancelling it), but not while an attack winds up or hits.
+     */
     public data object BlockStart : Action
 
     /** Lower the block. */
@@ -63,6 +67,14 @@ public sealed interface Action {
 
     /** Stand up from a crouch. */
     public data object CrouchEnd : Action
+
+    /**
+     * Dash in [dir], toward or away from the opponent, over the combat table's dash distance and duration. Costs
+     * energy once. Only a grounded Fighter that is not attacking, blocking, crouching or already dashing can dash.
+     */
+    public data class Dash(
+        val dir: Dir,
+    ) : Action
 }
 
 /** An attack in progress. [elapsed] counts ticks since the attack started. */
@@ -71,6 +83,35 @@ public data class ActionPhase(
     val elapsed: Int,
     val connected: Boolean,
 )
+
+/** A dash in progress in [dir]. [elapsed] counts ticks since the dash started. */
+public data class DashPhase(
+    val dir: Dir,
+    val elapsed: Int,
+)
+
+/** How a Match ended. */
+public sealed interface MatchOutcome {
+    /** The Fighter on [side] won the Match. */
+    public data class Won(
+        val side: Side,
+    ) : MatchOutcome
+
+    /** Neither Fighter won: a stuck sudden death in which health was equal and no hit decided it. */
+    public data object Draw : MatchOutcome
+}
+
+/** The dash path: how far a dash moves on each of its ticks. */
+public object DashArc {
+    /**
+     * The distance a dash moves on its tick [i], counted from 0. The steps over ticks 0 until
+     * [DashDef.durationTicks] add up to exactly [DashDef.distance], spread as evenly as whole pixels allow.
+     */
+    public fun step(
+        i: Int,
+        dash: DashDef,
+    ): Int = dash.distance * (i + 1) / dash.durationTicks - dash.distance * i / dash.durationTicks
+}
 
 /** What happened during a tick, for the HUD, sounds and the network. */
 public sealed interface CombatEvent {
@@ -103,7 +144,16 @@ public sealed interface CombatEvent {
         val health: Int,
     ) : CombatEvent
 
-    /** A round ended. [winner] is null when sudden death starts. */
+    /** A dash in [dir] started and its cost was deducted. */
+    public data class DashStarted(
+        val side: Side,
+        val dir: Dir,
+    ) : CombatEvent
+
+    /**
+     * A round ended. [winner] is null when nobody won it: sudden death follows, or, when a [MatchEnded] with
+     * [MatchOutcome.Draw] follows in the same tick, the Match is a draw.
+     */
     public data class RoundEnded(
         val winner: Side?,
     ) : CombatEvent

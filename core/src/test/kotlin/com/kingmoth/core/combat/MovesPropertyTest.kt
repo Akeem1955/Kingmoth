@@ -169,6 +169,8 @@ class MovesPropertyTest :
                 val states = run()
                 states shouldBe run()
                 states.all { it.a.energy in 0..energy && it.b.energy in 0..energy } shouldBe true
+                // The round energy is one share of the pool; with the unreleased shares it never exceeds the pool.
+                states.all { it.a.remainingPool in 0..energy && it.b.remainingPool in 0..energy } shouldBe true
             }
         }
     })

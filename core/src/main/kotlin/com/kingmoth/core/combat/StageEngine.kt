@@ -165,8 +165,11 @@ public class StageEngine(
         val events = mutableListOf<StageEvent>()
         val combat = mutableListOf<CombatEvent>()
         var s = state.copy(tick = state.tick + 1, events = emptyList())
-        // Stages have no jump or crouch: enemy attacks ignore height, so these inputs are Match-only.
-        val stageInputs = inputs.filterNot { it == Action.Jump || it == Action.CrouchStart || it == Action.CrouchEnd }
+        // Stages have no dash, jump or crouch: enemy attacks ignore height, so these inputs are Match-only.
+        val stageInputs =
+            inputs.filterNot {
+                it is Action.Dash || it == Action.Jump || it == Action.CrouchStart || it == Action.CrouchEnd
+            }
         s = s.copy(player = rules.applyInputs(s.player, stageInputs, Side.A, combat))
         s = movePlayer(s, inputs)
         s = spawnWave(s, events)
@@ -248,7 +251,7 @@ public class StageEngine(
         val base = target?.let { rules.hitThisTick(p, it.x) } ?: return state
         val def = enemyDefs.getValue(target.defId)
         val blocking = target.intent == EnemyIntent.BLOCK
-        val damage = Damage.dealt(base, def.armor, blocking, table.blockReductionPct)
+        val damage = Damage.dealt(base, def.armor, blocking, table.blockReduction(p))
         combat += CombatEvent.Hit(Side.A, damage, blocking)
         val hurt = target.copy(health = (target.health - damage).coerceAtLeast(0))
         val alive = state.enemies.map { if (it.id == target.id) hurt else it }.filter { it.health > 0 }

@@ -97,10 +97,12 @@ class CombatPropertyTest :
 
         // Feature: kingmoth, Property 22: Energy accounting
         test("Property 22: attacks need their full cost, cost it once, and nothing is allowed at zero energy") {
-            checkAll(config, Arb.int(0..30), Arb.enum<AttackKind>()) { energy, kind ->
+            checkAll(config, Arb.int(0..30), Arb.enum<AttackKind>()) { pool, kind ->
                 val engine = CombatEngine(table, fighters)
                 val stats = FighterStats(100, 0, 0, 0)
-                val state = engine.newMatch(FighterInit.fresh(stats, energy, null), FighterInit.fresh(stats, 100, null))
+                val state = engine.newMatch(FighterInit.fresh(stats, pool, null), FighterInit.fresh(stats, 100, null))
+                // Judged against the round energy the Fighter holds, which round 1 opens with, not the whole pool.
+                val energy = state.a.energy
                 val after = engine.step(state, mapOf(Side.A to listOf(Action.Attack(kind))))
                 val cost = kind.def(table).energyCost
                 if (energy >= cost && energy > 0) {
@@ -134,15 +136,16 @@ class CombatPropertyTest :
         }
 
         // Feature: kingmoth, Property 23: Energy bounds and result
-        test("Property 23: energy stays within 0..start, and the result reports the final energy") {
+        test("Property 23: energy and the remaining pool stay within 0..start, and the result reports the pool") {
             checkAll(config, fighterArb, fighterArb, Arb.list(tickInputs, 1..400)) { a, b, ticks ->
                 val states = simulate(CombatEngine(table, fighters).newMatch(a, b), ticks)
                 states.forEach { s ->
                     (s.a.energy in 0..a.energy && s.b.energy in 0..b.energy) shouldBe true
+                    (s.a.remainingPool in 0..a.energy && s.b.remainingPool in 0..b.energy) shouldBe true
                 }
                 states.last().result?.let { result ->
-                    result.remainingEnergyA shouldBe states.last().a.energy
-                    result.remainingEnergyB shouldBe states.last().b.energy
+                    result.remainingEnergyA shouldBe states.last().a.remainingPool
+                    result.remainingEnergyB shouldBe states.last().b.remainingPool
                 }
             }
         }
@@ -178,9 +181,22 @@ class CombatPropertyTest :
                 if (endIndex >= 0) {
                     val end = states[endIndex]
                     val result = checkNotNull(end.result)
-                    maxOf(result.roundWinsA, result.roundWinsB) shouldBe table.roundsToWin
-                    (if (result.winner == Side.A) result.roundWinsA else result.roundWinsB) shouldBe table.roundsToWin
-                    states[endIndex - 1].let { maxOf(it.roundWinsA, it.roundWinsB) } shouldBe table.roundsToWin - 1
+                    when (val outcome = result.outcome) {
+                        is MatchOutcome.Won -> {
+                            maxOf(result.roundWinsA, result.roundWinsB) shouldBe table.roundsToWin
+                            val winnerWins = if (outcome.side == Side.A) result.roundWinsA else result.roundWinsB
+                            winnerWins shouldBe table.roundsToWin
+                            states[endIndex - 1].let { maxOf(it.roundWinsA, it.roundWinsB) } shouldBe
+                                table.roundsToWin - 1
+                        }
+                        // A stuck sudden death can end the Match as a draw before anyone reaches roundsToWin.
+                        MatchOutcome.Draw -> {
+                            val before = states[endIndex - 1]
+                            before.phase shouldBe MatchPhase.SUDDEN_DEATH
+                            (result.roundWinsA to result.roundWinsB) shouldBe (before.roundWinsA to before.roundWinsB)
+                            (maxOf(result.roundWinsA, result.roundWinsB) < table.roundsToWin) shouldBe true
+                        }
+                    }
                     states.drop(endIndex).all { it.phase == MatchPhase.MATCH_END } shouldBe true
                 } else {
                     states.all { maxOf(it.roundWinsA, it.roundWinsB) < table.roundsToWin } shouldBe true
@@ -205,8 +221,8 @@ class InputMappingPropertyTest :
     FunSpec({
         // Feature: kingmoth, Property 21: Input method equivalence
         test("Property 21: keypad, keyboard and touch produce the same action and the same Match") {
-            val controls = (BundledConfig.load() as ConfigLoadResult.Loaded).config.controls
-            val mapping = InputMapping(controls)
+            val controls = gameConfig.controls
+            val mapping = InputMapping(controls, table.dash)
             checkAll(
                 config,
                 Arb.enum<com.kingmoth.core.config.ControlAction>(),

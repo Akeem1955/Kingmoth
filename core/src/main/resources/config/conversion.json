@@ -1,10 +1,10 @@
 {
-  "version": 1,
+  "version": 3,
   "exercises": {
-    "squat": { "stat": "health", "perRep": "2" },
-    "lunge": { "stat": "health", "perRep": "2" },
-    "jumping_jack": { "stat": "health", "perRep": "1/2" },
-    "high_knees": { "stat": "health", "perRep": "1/2" },
+    "squat": { "stat": "health", "perRep": "20" },
+    "lunge": { "stat": "health", "perRep": "20" },
+    "jumping_jack": { "stat": "health", "perRep": "5" },
+    "high_knees": { "stat": "health", "perRep": "5" },
     "pushup": { "stat": "attack", "perRep": "1/2" },
     "burpee": { "stat": "attack", "perRep": "1" },
     "mountain_climber": { "stat": "attack", "perRep": "1/4" },
@@ -12,18 +12,18 @@
     "wall_sit": { "stat": "armor", "perRep": "1/3" },
     "situp": { "stat": "armor", "perRep": "1/4" }
   },
-  "energyPerRep": "3",
+  "energyPerRep": "30",
   "staminaPerKm": "5",
   "runChallengeStamina": 10,
-  "energyCapPerStamina": "3",
+  "energyCapPerStamina": "30",
   "rejuvenationHealthPct": 10,
   "nutritionAttackPct": 5,
   "nutritionArmorPct": 5,
   "selfReportedCapFraction": "3/20",
-  "dailyChallengeBonus": { "health": 5, "armor": 1, "attack": 2, "stamina": 0 },
-  "healthCap": 200,
+  "dailyChallengeBonus": { "health": 50, "armor": 1, "attack": 2, "stamina": 0 },
+  "healthCap": 2000,
   "armorCap": 20,
   "attackCap": 50,
   "staminaCap": 100,
-  "baseEnergyCap": 600
+  "baseEnergyCap": 6000
 }

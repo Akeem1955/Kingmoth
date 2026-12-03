@@ -1,12 +1,12 @@
 {
-  "version": 1,
+  "version": 2,
   "ranges": {
-    "reps": { "min": 1, "max": 2000 },
-    "runMeters": { "min": 100, "max": 100000 },
-    "hydrationMl": { "min": 946, "max": 5915 },
-    "calories": { "min": 1000, "max": 6000 },
-    "proteinG": { "min": 20, "max": 400 },
-    "carbsG": { "min": 20, "max": 800 },
-    "fatG": { "min": 10, "max": 300 }
+    "reps": { "min": 1, "max": 2000, "suggested": 100 },
+    "runMeters": { "min": 100, "max": 100000, "suggested": 3000 },
+    "hydrationMl": { "min": 946, "max": 5915, "suggested": 2500 },
+    "calories": { "min": 1000, "max": 6000, "suggested": 2200 },
+    "proteinG": { "min": 20, "max": 400, "suggested": 120 },
+    "carbsG": { "min": 20, "max": 800, "suggested": 250 },
+    "fatG": { "min": 10, "max": 300, "suggested": 70 }
   }
 }

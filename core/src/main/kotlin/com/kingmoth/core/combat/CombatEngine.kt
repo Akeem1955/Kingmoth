@@ -7,10 +7,16 @@ import com.kingmoth.core.config.JumpDef
 import com.kingmoth.core.stats.FighterStats
 
 /**
- * A Fighter's state in a Match. [x] is the Fighter's center along the Arena floor. [fighterId] names the roster
- * Fighter, whose special replaces the combo; it is null in Stages. [airTick] counts ticks since a jump started and
- * is null on the floor. [bufferedAttack] is an attack pressed while busy, started as soon as the Fighter is free
- * within [bufferTicks] more ticks.
+ * A Fighter's state in a Match. [x] is the Fighter's center along the Arena floor. [energy] is the round energy,
+ * what the Fighter can spend in the current round, and [startEnergy] is the Energy_Pool it brought in.
+ * [fighterId] names the roster Fighter, whose special replaces the combo; it is null in Stages. [airTick] counts
+ * ticks since a jump started and is null on the floor. [bufferedAttack] is an attack pressed while busy, started as
+ * soon as the Fighter is free within [bufferTicks] more ticks.
+ *
+ * [roundShare] is the energy each later round releases and [unreleasedShares] how many shares no round has
+ * received yet (see [RoundEnergy]). Stages keep the defaults of 0, so a Stage plays on one pool. [dash] is the
+ * general dash in progress, or null. [jumpDir] is the direction of a diagonal jump in progress, or null for a
+ * straight jump or on the floor. [projectile] is the shot this Fighter's special launched, while it flies.
  */
 public data class FighterState(
     val x: Int,
@@ -29,7 +35,21 @@ public data class FighterState(
     val crouching: Boolean = false,
     val bufferedAttack: AttackKind? = null,
     val bufferTicks: Int = 0,
+    val roundShare: Int = 0,
+    val unreleasedShares: Int = 0,
+    val dash: DashPhase? = null,
+    val jumpDir: Dir? = null,
+    val projectile: ProjectileState? = null,
 ) {
+    /**
+     * The Energy_Pool the Fighter still holds for this Match: its round energy plus every unreleased share. It
+     * stays between 0 and [startEnergy].
+     */
+    public val remainingPool: Int get() = energy + unreleasedShares * roundShare
+
+    /** True while the Fighter is in a diagonal jump, which carries it over the opponent. */
+    public val leaping: Boolean get() = jumpDir != null && airTick != null
+
     /** How high above the floor the Fighter is, in Arena pixels, on the jump arc from [table]. */
     public fun height(table: CombatTable): Int = airTick?.let { JumpArc.height(it, table.jump) } ?: 0
 }
@@ -79,9 +99,12 @@ public enum class MatchPhase {
     MATCH_END,
 }
 
-/** The outcome of a Match, including each Fighter's remaining health and energy. */
+/**
+ * The end of a Match: who won or whether it was a draw, the rounds won, and each Fighter's remaining health and
+ * remaining Energy_Pool ([FighterState.remainingPool]), which a Tournament carries into the next Match.
+ */
 public data class MatchResult(
-    val winner: Side,
+    val outcome: MatchOutcome,
     val roundWinsA: Int,
     val roundWinsB: Int,
     val remainingHealthA: Int,
@@ -90,7 +113,12 @@ public data class MatchResult(
     val remainingEnergyB: Int,
 )
 
-/** The full Match state. Advanced only by [CombatEngine.step]. */
+/**
+ * The full Match state. Advanced only by [CombatEngine.step]. [lastHitTickA] and [lastHitTickB] are the ticks of
+ * each side's most recent hit in the Match, blocked or not, or null before its first hit; they decide a stuck
+ * sudden death with equal health. [roundWinner] is the side that won the round that just ended, from the end of the
+ * round until the next round starts, and null otherwise.
+ */
 public data class MatchState(
     val tick: Long,
     val round: Int,
@@ -107,6 +135,9 @@ public data class MatchState(
     val result: MatchResult?,
     val breakTicksLeft: Int,
     val afterBreak: MatchPhase?,
+    val lastHitTickA: Long?,
+    val lastHitTickB: Long?,
+    val roundWinner: Side?,
 ) {
     /** The Fighter on [side]. */
     public fun fighter(side: Side): FighterState = if (side == Side.A) a else b
@@ -115,6 +146,10 @@ public data class MatchState(
         side: Side,
         fighter: FighterState,
     ): MatchState = if (side == Side.A) copy(a = fighter) else copy(b = fighter)
+
+    /** This state with [side]'s last hit on the current tick. */
+    internal fun withLastHit(side: Side): MatchState =
+        if (side == Side.A) copy(lastHitTickA = tick) else copy(lastHitTickB = tick)
 }
 
 /** A pure, deterministic 1v1 Match simulation at the combat table's tick rate. */
@@ -126,6 +161,7 @@ public class CombatEngine(
     private val moves = MoveTable(table, fighters.byId)
     private val rules = FighterRules(table, moves)
     private val specials = SpecialMoves(moves)
+    private val projectiles = Projectiles(table, moves, rules, specials)
 
     /** The frame data of [kind] for [fighter], with a roster Fighter's special in place of the combo. */
     public fun attackDef(
@@ -158,6 +194,9 @@ public class CombatEngine(
             result = null,
             breakTicksLeft = 0,
             afterBreak = null,
+            lastHitTickA = null,
+            lastHitTickB = null,
+            roundWinner = null,
         )
     }
 
@@ -176,8 +215,12 @@ public class CombatEngine(
         }
         s = resolveMovement(s, inputs)
         s = specials.heal(s, events)
+        s = projectiles.launch(s)
         s = resolveAttacks(s, events)
-        Side.entries.forEach { side -> s = s.withFighter(side, rules.advanceJump(s.fighter(side))) }
+        s = projectiles.fly(s, events)
+        Side.entries.forEach { side ->
+            s = s.withFighter(side, rules.dashes.advanceDash(rules.advanceJump(s.fighter(side))))
+        }
         s = s.copy(roundTicksLeft = s.roundTicksLeft?.let { it - 1 })
         return endRoundIfDone(s, events).let { it.copy(events = it.events + events) }
     }
@@ -196,27 +239,17 @@ public class CombatEngine(
                     ?.dir
             val fighter = s.fighter(side)
             val other = s.fighter(side.opponent)
-            val dash = specials.dashStep(fighter)
-            when {
-                dash != null -> {
-                    val toward = if (other.x >= fighter.x) Dir.RIGHT else Dir.LEFT
-                    s =
-                        s.withFighter(
-                            side,
-                            fighter.copy(x = movedX(table, fighter.x, other.x, toward.sign * dash)),
-                        )
+            val step = floorStep(table, fighter, other, dir, specials.dashStep(fighter))
+            // A diagonal jump passes over the opponent; every other step stops at them.
+            val x =
+                if (fighter.leaping) {
+                    (fighter.x + step).coerceIn(0, table.arenaWidth)
+                } else {
+                    movedX(table, fighter.x, other.x, step)
                 }
-                dir != null && fighter.action == null && !fighter.blocking && !fighter.crouching ->
-                    s =
-                        s.withFighter(
-                            side,
-                            fighter.copy(
-                                x = movedX(table, fighter.x, other.x, dir.sign * table.moveSpeedPerTick),
-                            ),
-                        )
-                else -> Unit
-            }
+            if (step != 0) s = s.withFighter(side, fighter.copy(x = x))
         }
+        s = separated(table, s)
         val facingA = if (s.a.x <= s.b.x) Dir.RIGHT else Dir.LEFT
         return s.copy(
             a = s.a.copy(facing = facingA),
@@ -248,11 +281,11 @@ public class CombatEngine(
                 if (specials.absorbs(defender)) {
                     events += CombatEvent.Absorbed(side)
                 } else {
-                    val dealt = Damage.dealt(hit, defender.armor, defender.blocking, table.blockReductionPct)
+                    val dealt = Damage.dealt(hit, defender.armor, defender.blocking, table.blockReduction(attacker))
                     val damage = specials.afterArmor(defender, dealt)
                     events += CombatEvent.Hit(side, damage, defender.blocking)
                     val hurt = defender.copy(health = (defender.health - damage).coerceAtLeast(0))
-                    s = s.withFighter(side.opponent, hurt)
+                    s = s.withFighter(side.opponent, hurt).withLastHit(side)
                 }
             }
         }
@@ -266,14 +299,52 @@ public class CombatEngine(
     ): MatchState {
         val doubleKo = state.a.health == 0 && state.b.health == 0
         val timeUp = state.roundTicksLeft == 0
-        val winner = roundWinner(state, timeUp)
+        val winner = roundWinnerThisTick(state, timeUp)
+        // With no attack in progress and none affordable by either Fighter nothing can change the health, so the
+        // round ends now instead of running out the clock (or, in sudden death, forever).
+        val stuck =
+            state.a.action == null &&
+                state.b.action == null &&
+                state.a.projectile == null &&
+                state.b.projectile == null &&
+                !rules.canAffordAnyAttack(state.a) &&
+                !rules.canAffordAnyAttack(state.b)
+        val next =
+            when {
+                winner != null -> awardRound(state, winner, events)
+                timeUp || doubleKo -> {
+                    events += CombatEvent.RoundEnded(null)
+                    startBreak(state, MatchPhase.SUDDEN_DEATH)
+                }
+                stuck -> endStuck(state, events)
+                else -> state
+            }
+        // A shot still in the air when the round ends would hang frozen over the break, so it vanishes.
+        return if (next.phase != state.phase) {
+            next.copy(a = next.a.copy(projectile = null), b = next.b.copy(projectile = null))
+        } else {
+            next
+        }
+    }
+
+    /**
+     * Ends a round neither Fighter can fight on: the Fighter with more health wins it, then the later last hit
+     * ([resolveStuck]). When neither Fighter has energy left for a later round either, the whole Match ends there,
+     * as a draw when nothing decides it. A tie with energy still to come goes to sudden death.
+     */
+    private fun endStuck(
+        state: MatchState,
+        events: MutableList<CombatEvent>,
+    ): MatchState {
+        val winner = resolveStuck(state)
+        val drained = state.a.remainingPool == state.a.energy && state.b.remainingPool == state.b.energy
         return when {
+            drained -> endDrained(state, winner, events)
             winner != null -> awardRound(state, winner, events)
-            timeUp || doubleKo -> {
+            else -> {
                 events += CombatEvent.RoundEnded(null)
                 startBreak(state, MatchPhase.SUDDEN_DEATH)
             }
-            else -> state
         }
     }
 
@@ -285,18 +356,9 @@ public class CombatEngine(
         events += CombatEvent.RoundEnded(winner)
         val winsA = state.roundWinsA + if (winner == Side.A) 1 else 0
         val winsB = state.roundWinsB + if (winner == Side.B) 1 else 0
-        val counted = state.copy(roundWinsA = winsA, roundWinsB = winsB)
+        val counted = state.copy(roundWinsA = winsA, roundWinsB = winsB, roundWinner = winner)
         if (winsA < state.roundsToWin && winsB < state.roundsToWin) return startBreak(counted, MatchPhase.ROUND)
-        val result =
-            MatchResult(
-                winner = winner,
-                roundWinsA = winsA,
-                roundWinsB = winsB,
-                remainingHealthA = state.a.health,
-                remainingHealthB = state.b.health,
-                remainingEnergyA = state.a.energy,
-                remainingEnergyB = state.b.energy,
-            )
+        val result = matchResult(counted, MatchOutcome.Won(winner))
         events += CombatEvent.MatchEnded(result)
         return counted.copy(phase = MatchPhase.MATCH_END, result = result)
     }
@@ -323,7 +385,11 @@ public class CombatEngine(
         return if (left > 0) s else resetRound(s, checkNotNull(state.afterBreak) { "a round break knows what follows" })
     }
 
-    /** Next round: positions and health reset, energy carries over because it never recharges. */
+    /**
+     * Next round or sudden-death round: positions, facing and health reset and every action clears. Each Fighter
+     * keeps the energy it did not spend and receives its next unreleased round share, if any is left
+     * ([RoundEnergy.release]). This is the only time energy goes up.
+     */
     private fun resetRound(
         state: MatchState,
         phase: MatchPhase,
@@ -336,7 +402,7 @@ public class CombatEngine(
             x: Int,
             facing: Dir,
             health: Int,
-        ) = f.copy(
+        ) = RoundEnergy.release(f).copy(
             x = x,
             facing = facing,
             health = health,
@@ -347,6 +413,9 @@ public class CombatEngine(
             crouching = false,
             bufferedAttack = null,
             bufferTicks = 0,
+            dash = null,
+            jumpDir = null,
+            projectile = null,
         )
         return state.copy(
             a = reset(state.a, center - half, Dir.RIGHT, state.roundStartHealthA),
@@ -356,11 +425,68 @@ public class CombatEngine(
             phase = phase,
             breakTicksLeft = 0,
             afterBreak = null,
+            roundWinner = null,
         )
     }
 }
 
-/** A Fighter at its round-start position: [CombatTable.startGap] apart around the Arena center, facing inward. */
+/**
+ * Ends the Match because both Fighters are out of energy for good: [winner] takes it, or it is a draw when nothing
+ * decided the stuck round. The round goes to the winner too.
+ */
+private fun endDrained(
+    state: MatchState,
+    winner: Side?,
+    events: MutableList<CombatEvent>,
+): MatchState {
+    events += CombatEvent.RoundEnded(winner)
+    val counted =
+        state.copy(
+            roundWinsA = state.roundWinsA + if (winner == Side.A) 1 else 0,
+            roundWinsB = state.roundWinsB + if (winner == Side.B) 1 else 0,
+            roundWinner = winner,
+        )
+    val result = matchResult(counted, winner?.let { MatchOutcome.Won(it) } ?: MatchOutcome.Draw)
+    events += CombatEvent.MatchEnded(result)
+    return counted.copy(phase = MatchPhase.MATCH_END, result = result)
+}
+
+/** The result of a Match ending in [state] with [outcome]. */
+private fun matchResult(
+    state: MatchState,
+    outcome: MatchOutcome,
+): MatchResult =
+    MatchResult(
+        outcome = outcome,
+        roundWinsA = state.roundWinsA,
+        roundWinsB = state.roundWinsB,
+        remainingHealthA = state.a.health,
+        remainingHealthB = state.b.health,
+        remainingEnergyA = state.a.remainingPool,
+        remainingEnergyB = state.b.remainingPool,
+    )
+
+/**
+ * The winner of a stuck sudden-death round in [state]: the Fighter with more health, or with equal health the one
+ * whose most recent hit in the Match landed on a later tick. Null means a draw: equal health and either no hit in
+ * the Match or both last hits on the same tick.
+ */
+internal fun resolveStuck(state: MatchState): Side? {
+    val hitA = state.lastHitTickA
+    val hitB = state.lastHitTickB
+    return when {
+        state.a.health > state.b.health -> Side.A
+        state.b.health > state.a.health -> Side.B
+        hitA != null && (hitB == null || hitA > hitB) -> Side.A
+        hitB != null && (hitA == null || hitB > hitA) -> Side.B
+        else -> null
+    }
+}
+
+/**
+ * A Fighter at its round-start position: [CombatTable.startGap] apart around the Arena center, facing inward, with
+ * round 1's energy ([RoundEnergy.opening]) and the other round shares unreleased.
+ */
 private fun startFighter(
     init: FighterInit,
     side: Side,
@@ -375,12 +501,14 @@ private fun startFighter(
         maxHealth = maxOf(init.stats.health, init.health),
         armor = init.stats.armor,
         attack = init.stats.attack,
-        energy = init.energy,
+        energy = RoundEnergy.opening(init.energy, table.regularRounds),
         startEnergy = init.energy,
         action = null,
         blocking = false,
         indicatorTicks = 0,
         fighterId = init.fighterId,
+        roundShare = RoundEnergy.share(init.energy, table.regularRounds),
+        unreleasedShares = table.regularRounds - 1,
     )
 }
 
@@ -397,8 +525,59 @@ private fun movedX(
     return if (towardOther && gapAfter < table.fighterWidth) x else target
 }
 
-/** The side that won the round this tick, or null for no winner yet or a tie. */
-private fun roundWinner(
+/** How much a block cuts [attacker]'s current attack: a special breaks through more than a punch or kick. */
+internal fun CombatTable.blockReduction(attacker: FighterState): Int =
+    if (attacker.action?.kind == AttackKind.COMBO) specialBlockReductionPct else blockReductionPct
+
+/**
+ * How far [fighter] moves along the floor this tick before the Arena edges and [other] limit it: a dash, Lunar
+ * Drift ([drift]), a diagonal jump, or a walk in [dir]. A dashing or diagonally jumping Fighter ignores Move. A dash
+ * and Lunar Drift never overlap, and neither starts in the air.
+ */
+private fun floorStep(
+    table: CombatTable,
+    fighter: FighterState,
+    other: FighterState,
+    dir: Dir?,
+    drift: Int?,
+): Int {
+    val dash = fighter.dash
+    val leap = fighter.jumpDir
+    val canWalk = fighter.action == null && !fighter.blocking
+    // A crouching Fighter shuffles at the slower crouch-walk speed and stays low, so high hits still miss it.
+    val speed = if (fighter.crouching) table.crouchWalkSpeedPerTick else table.moveSpeedPerTick
+    return when {
+        dash != null -> dash.dir.sign * DashArc.step(dash.elapsed, table.dash)
+        drift != null -> (if (other.x >= fighter.x) Dir.RIGHT else Dir.LEFT).sign * drift
+        leap != null && fighter.leaping -> leap.sign * table.jump.sidewaysPxPerTick
+        dir != null && canWalk -> dir.sign * speed
+        else -> 0
+    }
+}
+
+/**
+ * [state] with the Fighters pushed apart when they overlap and neither is in a diagonal jump, which happens only
+ * when one lands from a jump over the other. Each keeps its side: the one further left (or, at the same x, the one
+ * facing right) stays on the left. Both move by half the overlap, kept inside the Arena.
+ */
+private fun separated(
+    table: CombatTable,
+    state: MatchState,
+): MatchState {
+    val overlapping = kotlin.math.abs(state.a.x - state.b.x) < table.fighterWidth
+    if (state.a.leaping || state.b.leaping || !overlapping) return state
+    val aLeft = state.a.x < state.b.x || (state.a.x == state.b.x && state.a.facing == Dir.RIGHT)
+    val mid = (state.a.x + state.b.x) / 2
+    val leftX = (mid - table.fighterWidth / 2).coerceIn(0, table.arenaWidth - table.fighterWidth)
+    val rightX = leftX + table.fighterWidth
+    return state.copy(
+        a = state.a.copy(x = if (aLeft) leftX else rightX),
+        b = state.b.copy(x = if (aLeft) rightX else leftX),
+    )
+}
+
+/** The side that won the round this tick by a KO or on time, or null for no winner yet or a tie. */
+private fun roundWinnerThisTick(
     state: MatchState,
     timeUp: Boolean,
 ): Side? {

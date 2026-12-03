@@ -2,6 +2,7 @@ package com.kingmoth.core.combat
 
 import com.kingmoth.core.config.CombatTable
 import com.kingmoth.core.config.HitLevel
+import com.kingmoth.core.config.SpecialEffect
 
 /**
  * Energy gating, attack timing, jumping and crouching for one Fighter, shared by Matches and Stages. Energy only
@@ -11,6 +12,9 @@ internal class FighterRules(
     private val table: CombatTable,
     val moves: MoveTable = MoveTable(table, emptyMap()),
 ) {
+    /** The dash rules this Fighter's dash presses go through. */
+    val dashes: DashRules = DashRules(table)
+
     /** Applies attack, block, jump and crouch inputs. Movement is resolved separately. */
     fun applyInputs(
         fighter: FighterState,
@@ -26,8 +30,12 @@ internal class FighterRules(
                 bufferedAttack = fighter.bufferedAttack.takeIf { bufferLeft > 0 },
             )
         inputs.forEach { action -> f = applyOne(f, action, side, events) }
+        // A jump that starts while a move is held is a diagonal jump in that direction.
+        if (fighter.airTick == null && f.airTick != null) {
+            f = f.copy(jumpDir = inputs.filterIsInstance<Action.Move>().lastOrNull()?.dir)
+        }
         val buffered = f.bufferedAttack
-        val free = f.action == null && f.airTick == null && !f.blocking
+        val free = f.action == null && f.airTick == null && !f.blocking && f.dash == null
         return if (buffered != null && free) {
             startAttack(f.copy(bufferedAttack = null, bufferTicks = 0), buffered, side, events)
         } else {
@@ -40,26 +48,24 @@ internal class FighterRules(
         action: Action,
         side: Side,
         events: MutableList<CombatEvent>,
-    ): FighterState {
-        val grounded = f.airTick == null
-        return when (action) {
+    ): FighterState =
+        when (action) {
             is Action.Move -> f
+            is Action.Dash -> dashes.startDash(f, action.dir, side, events)
             is Action.Attack -> attackOrBuffer(f, action.kind, side, events)
             Action.BlockStart -> startBlock(f, side, events)
             Action.BlockEnd -> f.copy(blocking = false)
-            Action.Jump ->
-                if (grounded &&
-                    f.action == null &&
-                    !f.blocking
-                ) {
-                    f.copy(airTick = 0, crouching = false)
-                } else {
-                    f
-                }
-            Action.CrouchStart -> if (grounded && f.action == null) f.copy(crouching = true) else f
+            Action.Jump -> jumped(f)
+            Action.CrouchStart -> crouched(f)
             Action.CrouchEnd -> f.copy(crouching = false)
         }
-    }
+
+    /**
+     * True when [f] can afford at least one of its attacks, with a roster Fighter's special in place of the combo.
+     * At zero energy nothing is affordable, even an attack priced at 0.
+     */
+    fun canAffordAnyAttack(f: FighterState): Boolean =
+        f.energy > 0 && AttackKind.entries.any { f.energy >= moves.def(f, it).energyCost }
 
     /**
      * Starts [kind] now, or, while the Fighter is still finishing an attack or in the air, remembers it for
@@ -71,7 +77,7 @@ internal class FighterRules(
         side: Side,
         events: MutableList<CombatEvent>,
     ): FighterState {
-        val busy = f.action != null || f.airTick != null
+        val busy = f.action != null || f.airTick != null || f.dash != null
         return if (busy && !f.blocking) {
             f.copy(bufferedAttack = kind, bufferTicks = table.inputBufferTicks)
         } else {
@@ -79,19 +85,29 @@ internal class FighterRules(
         }
     }
 
-    /** The base damage [attacker] deals to [defender] this tick, or null when the attack does not connect now. */
+    /**
+     * The base damage [attacker] deals to [defender] this tick, or null when the attack does not connect now. A
+     * projectile special never hits up close: its shot does the damage when it arrives ([Projectiles]).
+     */
     fun hitThisTick(
         attacker: FighterState,
         defender: FighterState,
     ): Int? {
         val phase = attacker.action ?: return null
+        if (moves.activeEffect(attacker) is SpecialEffect.Projectile) return null
         val level = moves.hitLevel(attacker, phase.kind)
+        return if (dodges(level, defender)) null else hitThisTick(attacker, defender.x)
+    }
+
+    /** True when [defender]'s stance makes an attack at [level] miss: crouching under high, airborne over low. */
+    fun dodges(
+        level: HitLevel,
+        defender: FighterState,
+    ): Boolean {
         val height = defender.height(table)
-        val dodged =
-            (level == HitLevel.HIGH && defender.crouching) ||
-                (level == HitLevel.LOW && height > 0) ||
-                height > table.airHitMaxHeight
-        return if (dodged) null else hitThisTick(attacker, defender.x)
+        return (level == HitLevel.HIGH && defender.crouching) ||
+            (level == HitLevel.LOW && height > 0) ||
+            height > table.airHitMaxHeight
     }
 
     /** The base damage dealt to a grounded, standing target at [defenderX], or null when nothing connects now. */
@@ -121,7 +137,11 @@ internal class FighterRules(
     fun advanceJump(fighter: FighterState): FighterState {
         val air = fighter.airTick ?: return fighter
         val next = air + 1
-        return fighter.copy(airTick = if (next >= table.jump.airTicks) null else next)
+        val landed = next >= table.jump.airTicks
+        return fighter.copy(
+            airTick = if (landed) null else next,
+            jumpDir = if (landed) null else fighter.jumpDir,
+        )
     }
 
     private fun startAttack(
@@ -152,13 +172,30 @@ internal class FighterRules(
         side: Side,
         events: MutableList<CombatEvent>,
     ): FighterState {
-        if (fighter.blocking || fighter.action != null || fighter.airTick != null) return fighter
+        // A block can start in the air, while crouching, during a dash (which it ends) and in an attack's recovery
+        // (which it cancels). Only an attack still winding up or hitting is committed and cannot be blocked out of.
+        val committed = fighter.action != null && !moves.inRecovery(fighter)
+        if (fighter.blocking || committed) return fighter
         val cost = table.block.energyCost
-        return if (fighter.energy < cost || fighter.energy == 0) {
+        // Unlike attacks, a block the table prices at 0 is free even at 0 energy, so a drained Fighter can defend.
+        return if (fighter.energy < cost) {
             events += CombatEvent.InsufficientEnergy(side)
             fighter.copy(indicatorTicks = table.insufficientEnergyIndicatorTicks)
         } else {
-            fighter.copy(energy = fighter.energy - cost, blocking = true, crouching = false)
+            fighter.copy(energy = fighter.energy - cost, blocking = true, action = null, dash = null)
         }
     }
+}
+
+/** [f] after a jump press. Only a Fighter on the floor that is not attacking, blocking or dashing jumps. */
+private fun jumped(f: FighterState): FighterState {
+    val canJump = f.airTick == null && f.action == null && !f.blocking && f.dash == null
+    return if (canJump) f.copy(airTick = 0, crouching = false) else f
+}
+
+/** [f] after a crouch press. Only a Fighter on the floor that is not attacking or dashing crouches. */
+private fun crouched(f: FighterState): FighterState {
+    // A held crouch repeats every tick, so a crouch ignored during a dash takes effect when the dash ends.
+    val canCrouch = f.airTick == null && f.action == null && f.dash == null
+    return if (canCrouch) f.copy(crouching = true) else f
 }
