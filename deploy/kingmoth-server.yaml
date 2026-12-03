@@ -1,0 +1,74 @@
+# Cloud Run service for the KingMoth server. To deploy:
+#   1. ./gradlew :server:installDist
+#   2. gcloud builds submit server --tag <image> --region=europe-west1   (image in the kingmoth-docker repository)
+#   3. Replace SERVER_IMAGE below with <image>, then: gcloud run services replace <file> --region=europe-west1
+#
+# The Cloud SQL Auth Proxy runs as a sidecar on 127.0.0.1:5432, so the server reaches kingmoth-db without
+# authorized networks and without a connector library. Secrets are read from Secret Manager by the server itself.
+# One instance at most: ranked matchmaking and live Matches are held in memory, so two instances would split the
+# queue. WebSocket Matches need the long request timeout.
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: kingmoth-server
+  labels:
+    app: kingmoth
+spec:
+  template:
+    metadata:
+      labels:
+        app: kingmoth
+      annotations:
+        autoscaling.knative.dev/minScale: "0"
+        autoscaling.knative.dev/maxScale: "1"
+        run.googleapis.com/startup-cpu-boost: "true"
+        run.googleapis.com/container-dependencies: '{"server":["cloud-sql-proxy"]}'
+    spec:
+      serviceAccountName: kingmoth-server@tunjiax-wallet-482614.iam.gserviceaccount.com
+      timeoutSeconds: 3600
+      containers:
+        - name: server
+          image: SERVER_IMAGE
+          ports:
+            - containerPort: 8080
+          env:
+            - name: GOOGLE_CLOUD_PROJECT
+              value: tunjiax-wallet-482614
+            - name: KINGMOTH_DB_URL
+              value: jdbc:postgresql://127.0.0.1:5432/kingmoth_dev
+            - name: KINGMOTH_DB_USER
+              value: kingmoth
+            - name: KINGMOTH_JWT_ISSUER
+              value: kingmoth
+            - name: KINGMOTH_GEMINI_MODEL
+              value: gemini-4-hydrogen
+          resources:
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 24
+        - name: cloud-sql-proxy
+          image: gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.28.1
+          args:
+            - --port=5432
+            - --health-check
+            - --http-address=0.0.0.0
+            - --http-port=9090
+            - tunjiax-wallet-482614:europe-west1:kingmoth-db
+          resources:
+            limits:
+              cpu: "1"
+              memory: 256Mi
+          startupProbe:
+            httpGet:
+              path: /startup
+              port: 9090
+            periodSeconds: 2
+            timeoutSeconds: 2
+            failureThreshold: 30
