@@ -7,6 +7,7 @@ import com.kingmoth.data.AuthRepository
 import com.kingmoth.data.LocalRepsRepository
 import com.kingmoth.data.NutritionRepository
 import com.kingmoth.data.OpenFoodFactsClient
+import com.kingmoth.data.RankedMatchRepository
 import com.kingmoth.data.StatsRepository
 import com.kingmoth.data.ZoneSource
 import com.kingmoth.data.local.RecordDao
@@ -90,6 +91,13 @@ object RepositoryModule {
     @Provides
     @Singleton
     fun statsRepository(api: GameApi): StatsRepository = StatsRepository(api)
+
+    @Provides
+    @Singleton
+    fun rankedMatchRepository(
+        client: ApiClient,
+        api: GameApi,
+    ): RankedMatchRepository = RankedMatchRepository(client, api)
 
     @Provides
     @Singleton

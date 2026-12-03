@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -45,14 +46,22 @@ class SettingsStore(
             )
         }
 
+    // The setters return nothing, so callers outside this module never see DataStore's Preferences type.
+
     /** Saves the water target in milliliters. */
-    suspend fun setHydrationTarget(ml: Int) = store.edit { it[HYDRATION] = ml }
+    suspend fun setHydrationTarget(ml: Int) {
+        store.edit { it[HYDRATION] = ml }
+    }
 
     /** Saves the daily Rep goal. */
-    suspend fun setRepsTarget(reps: Int) = store.edit { it[REPS] = reps }
+    suspend fun setRepsTarget(reps: Int) {
+        store.edit { it[REPS] = reps }
+    }
 
     /** Saves the daily run distance goal. */
-    suspend fun setRunTarget(meters: Int) = store.edit { it[RUN] = meters }
+    suspend fun setRunTarget(meters: Int) {
+        store.edit { it[RUN] = meters }
+    }
 
     /** Saves the Daily_Nutrient_Goals. */
     suspend fun setNutrientGoals(
@@ -60,17 +69,39 @@ class SettingsStore(
         proteinG: Int,
         carbsG: Int,
         fatG: Int,
-    ) = store.edit {
-        it[KCAL] = kcal
-        it[PROTEIN] = proteinG
-        it[CARBS] = carbsG
-        it[FAT] = fatG
+    ) {
+        store.edit {
+            it[KCAL] = kcal
+            it[PROTEIN] = proteinG
+            it[CARBS] = carbsG
+            it[FAT] = fatG
+        }
     }
 
     /** Chooses how water amounts are shown. */
-    suspend fun setUnit(unit: WaterUnit) = store.edit { it[USE_ML] = unit == WaterUnit.ML }
+    suspend fun setUnit(unit: WaterUnit) {
+        store.edit { it[USE_ML] = unit == WaterUnit.ML }
+    }
+
+    /** True once the player has finished first-run setup. */
+    val onboarded: Flow<Boolean> = store.data.map { it[ONBOARDED] == true }
+
+    /** The roster Fighter whose theme the app wears, or null before the player has chosen one. */
+    val themeFighter: Flow<String?> = store.data.map { it[THEME_FIGHTER] }
+
+    /** Saves the Fighter whose theme the app wears. */
+    suspend fun setThemeFighter(fighterId: String) {
+        store.edit { it[THEME_FIGHTER] = fighterId }
+    }
+
+    /** Marks first-run setup as finished. */
+    suspend fun completeOnboarding() {
+        store.edit { it[ONBOARDED] = true }
+    }
 
     private companion object {
+        val ONBOARDED = booleanPreferencesKey("onboarded")
+        val THEME_FIGHTER = stringPreferencesKey("theme_fighter")
         val HYDRATION = intPreferencesKey("hydration_target_ml")
         val REPS = intPreferencesKey("reps_target")
         val RUN = intPreferencesKey("run_target_m")
